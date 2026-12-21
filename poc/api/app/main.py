@@ -1,0 +1,369 @@
+"""Identity verification POC API."""
+
+import datetime as dt
+import hashlib
+import hmac
+import json
+import time
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from .audit import audit
+from .checks.face import FaceEngine
+from .checks.liveness import LivenessEngine
+from .checks.quality import encode_jpeg, load_upload
+from .config import Settings, get_settings
+from .db import Base, make_engine
+from .models import AuditLog, EvidenceFile, VerificationReview, VerificationSession
+from .pipeline import ALLOWED_EVIDENCE, load_fields, run_pipeline
+from .schemas import FieldsSubmit, ReviewSubmit, SessionCreate
+from .security import Actor, authenticate, require_reviewer
+from .storage import FieldCipher, LocalEncryptedStorage
+
+router = APIRouter()
+TESTER_PAGE = Path(__file__).with_name("tester_page.html")
+
+
+def get_db(request: Request):
+    db = request.app.state.SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def _get_session(db: Session, sid: str) -> VerificationSession:
+    s = db.get(VerificationSession, sid)
+    if s is None:
+        raise HTTPException(404, "Session not found")
+    return s
+
+
+def _iso(value: dt.datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def _summary(s: VerificationSession) -> dict:
+    return {
+        "id": s.id, "document_type": s.document_type, "issuing_country": s.issuing_country,
+        "test_label": s.test_label, "note": s.note, "status": s.status, "decision": s.decision,
+        "fields_source": s.fields_source, "corrected_fields": s.corrected_fields,
+        "created_at": _iso(s.created_at), "updated_at": _iso(s.updated_at),
+    }
+
+
+def _latest_checks(s: VerificationSession) -> list:
+    return [c for c in s.checks if c.run == s.current_run]
+
+
+# ---------------------------------------------------------------- health
+
+
+@router.get("/health")
+def health(request: Request):
+    st = request.app.state
+    return {"status": "ok", "face_models": st.face.available, "face": st.face.status(),
+            "liveness_model": st.liveness.available}
+
+
+# ---------------------------------------------------------------- simple face match
+
+
+VERIFY_KEYS = ("decision", "reason", "score", "match_from", "review_from", "sface_cosine", "auraface_cosine",
+               "models_used", "selfie_large_faces", "model_version")
+
+
+def _verify_uploads(request: Request, db: Session, actor_name: str, id_photo: UploadFile, selfie: UploadFile) -> dict:
+    """Shared by the API endpoint and the tester page. Nothing is stored: the images stay in memory, and only
+    an audit line (decision and time taken, no images) is written."""
+    st = request.app.state
+    if not st.face.available:
+        raise HTTPException(503, "Face models are not loaded (run scripts/download_models.py)")
+    images = {}
+    for name, f in (("id_photo", id_photo), ("selfie", selfie)):
+        data = f.file.read(st.settings.max_upload_bytes + 1)
+        if len(data) > st.settings.max_upload_bytes:
+            raise HTTPException(413, f"{name}: file too large")
+        try:
+            images[name] = load_upload(data)
+        except ValueError as exc:
+            raise HTTPException(400, f"{name}: invalid image: {exc}") from exc
+    t0 = time.perf_counter()
+    v = st.face.verify(images["id_photo"], images["selfie"])
+    ms = int((time.perf_counter() - t0) * 1000)
+    audit(db, actor_name, "face_verify", decision=v["decision"], ms=ms)
+    db.commit()
+    return {**{k: v.get(k) for k in VERIFY_KEYS}, "ms": ms}
+
+
+@router.post("/v1/face/verify")
+def face_verify(
+    request: Request, id_photo: UploadFile = File(...), selfie: UploadFile = File(...),
+    db: Session = Depends(get_db), actor: Actor = Depends(authenticate),
+):
+    """Two photos in, a decision out: match | review | no_match | retry. Nothing is stored."""
+    return _verify_uploads(request, db, actor.name, id_photo, selfie)
+
+
+# ---------------------------------------------------------------- tester page (no API key in the browser)
+
+
+@router.get("/", include_in_schema=False)
+def tester_page():
+    return FileResponse(TESTER_PAGE, media_type="text/html", headers={"Cache-Control": "no-store"})
+
+
+@router.post("/app/verify", include_in_schema=False)
+def tester_verify(
+    request: Request, id_photo: UploadFile = File(...), selfie: UploadFile = File(...),
+    x_tester_code: str = Header(default=""), db: Session = Depends(get_db),
+):
+    """Used by the tester page: the server does the check itself, so the API key never reaches the browser.
+    If TESTER_CODE is set, the page asks for it once and the browser remembers it."""
+    code = request.app.state.settings.tester_code
+    if code and not hmac.compare_digest(x_tester_code.encode(), code.encode()):
+        raise HTTPException(401, "Access code required")
+    return _verify_uploads(request, db, "tester-page", id_photo, selfie)
+
+
+# ---------------------------------------------------------------- sessions
+
+
+@router.post("/sessions", status_code=201)
+def create_session(body: SessionCreate, db: Session = Depends(get_db), actor: Actor = Depends(authenticate)):
+    country = "SAU" if body.document_type == "saudi_national_id" else (body.issuing_country or "UNK").upper()
+    s = VerificationSession(document_type=body.document_type, issuing_country=country,
+                            test_label=body.test_label, note=body.note)
+    db.add(s)
+    db.flush()
+    audit(db, actor.name, "session_created", s.id, document_type=s.document_type, test_label=s.test_label)
+    db.commit()
+    return _summary(s)
+
+
+@router.get("/sessions")
+def list_sessions(status: str | None = None, db: Session = Depends(get_db), actor: Actor = Depends(authenticate)):
+    q = select(VerificationSession).order_by(VerificationSession.created_at.desc())
+    if status:
+        q = q.where(VerificationSession.status == status)
+    return [_summary(s) for s in db.scalars(q).all()]
+
+
+@router.get("/sessions/{sid}")
+def get_session(sid: str, request: Request, db: Session = Depends(get_db), actor: Actor = Depends(authenticate)):
+    s = _get_session(db, sid)
+    out = _summary(s)
+    out["decision_reasons"] = s.decision_reasons
+    out["current_run"] = s.current_run
+    out["evidence"] = [
+        {"id": e.id, "kind": e.kind, "width": e.width, "height": e.height, "size_bytes": e.size_bytes,
+         "sha256": e.sha256, "created_at": _iso(e.created_at), "deleted_at": _iso(e.deleted_at)}
+        for e in s.evidence
+    ]
+    out["checks"] = [
+        {"name": c.name, "status": c.status, "severity": c.severity, "score": c.score, "reason": c.reason,
+         "details": c.details, "model_version": c.model_version}
+        for c in _latest_checks(s)
+    ]
+    out["reviews"] = [
+        {"reviewer": r.reviewer, "decision": r.decision, "reason": r.reason, "created_at": _iso(r.created_at)}
+        for r in s.reviews
+    ]
+    # Personal data only for reviewers
+    if actor.role == "reviewer":
+        stored = load_fields(s, request.app.state.cipher)
+        out["fields"] = stored.get("fields") if stored else None
+        out["extracted"] = stored.get("extracted") if stored else None
+    else:
+        out["checks"] = [{k: v for k, v in c.items() if k != "details"} for c in out["checks"]]
+    return out
+
+
+# ---------------------------------------------------------------- evidence
+
+
+@router.post("/sessions/{sid}/evidence", status_code=201)
+def upload_evidence(
+    sid: str, request: Request, kind: str = Form(...), file: UploadFile = File(...),
+    db: Session = Depends(get_db), actor: Actor = Depends(authenticate),
+):
+    st = request.app.state
+    s = _get_session(db, sid)
+    if kind not in ALLOWED_EVIDENCE[s.document_type]:
+        raise HTTPException(400, f"kind must be one of {sorted(ALLOWED_EVIDENCE[s.document_type])}")
+    data = file.file.read(st.settings.max_upload_bytes + 1)
+    if len(data) > st.settings.max_upload_bytes:
+        raise HTTPException(413, "File too large")
+    try:
+        bgr = load_upload(data)
+    except ValueError as exc:
+        raise HTTPException(400, f"Invalid image: {exc}") from exc
+    jpeg = encode_jpeg(bgr)  # strips EXIF/GPS metadata
+
+    # Replace any earlier image of the same kind
+    for old in s.evidence:
+        if old.kind == kind and old.deleted_at is None:
+            st.storage.delete(old.storage_key)
+            old.deleted_at = dt.datetime.now(dt.timezone.utc)
+
+    eid = str(uuid.uuid4())
+    key = f"{s.id}/{eid}.jpg"
+    st.storage.put(key, jpeg)
+    h, w = bgr.shape[:2]
+    ev = EvidenceFile(id=eid, session_id=s.id, kind=kind, storage_key=key,
+                      sha256=hashlib.sha256(jpeg).hexdigest(), width=w, height=h, size_bytes=len(jpeg))
+    db.add(ev)
+    audit(db, actor.name, "evidence_uploaded", s.id, kind=kind, evidence_id=eid)
+    db.commit()
+    return {"id": eid, "kind": kind, "width": w, "height": h}
+
+
+@router.get("/sessions/{sid}/evidence/{eid}")
+def view_evidence(sid: str, eid: str, request: Request, db: Session = Depends(get_db),
+                  actor: Actor = Depends(require_reviewer)):
+    ev = db.get(EvidenceFile, eid)
+    if ev is None or ev.session_id != sid or ev.deleted_at is not None:
+        raise HTTPException(404, "Evidence not found")
+    data = request.app.state.storage.get(ev.storage_key)
+    audit(db, actor.name, "evidence_viewed", sid, evidence_id=eid, kind=ev.kind)
+    db.commit()
+    return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.delete("/sessions/{sid}/evidence")
+def delete_evidence(sid: str, request: Request, include_fields: bool = True,
+                    db: Session = Depends(get_db), actor: Actor = Depends(require_reviewer)):
+    s = _get_session(db, sid)
+    now = dt.datetime.now(dt.timezone.utc)
+    deleted = []
+    for ev in s.evidence:
+        if ev.deleted_at is None:
+            request.app.state.storage.delete(ev.storage_key)
+            ev.deleted_at = now
+            deleted.append(ev.kind)
+    if include_fields:
+        s.fields_encrypted = None
+    audit(db, actor.name, "evidence_deleted", s.id, kinds=deleted, fields_deleted=include_fields)
+    db.commit()
+    return {"deleted": deleted, "fields_deleted": include_fields}
+
+
+# ---------------------------------------------------------------- fields, run, review
+
+
+def _norm(v) -> str:
+    return " ".join(str(v or "").upper().split())
+
+
+@router.put("/sessions/{sid}/fields")
+def submit_fields(sid: str, body: FieldsSubmit, request: Request, db: Session = Depends(get_db),
+                  actor: Actor = Depends(authenticate)):
+    s = _get_session(db, sid)
+    fields = body.fields.model_dump()
+    extracted = body.extracted or {}
+    corrected = sorted(k for k, v in extracted.items() if k in fields and _norm(v) != _norm(fields[k]))
+    payload = {"fields": fields, "extracted": extracted or None, "copilot_raw": body.copilot_raw}
+    s.fields_encrypted = request.app.state.cipher.encrypt(json.dumps(payload, ensure_ascii=False))
+    s.fields_source = body.source
+    s.corrected_fields = corrected
+    audit(db, actor.name, "fields_submitted", s.id, source=body.source, corrected_fields=corrected)
+    db.commit()
+    return {"corrected_fields": corrected}
+
+
+@router.post("/sessions/{sid}/run")
+def run_checks(sid: str, request: Request, db: Session = Depends(get_db), actor: Actor = Depends(authenticate)):
+    s = _get_session(db, sid)
+    if s.status in ("verified", "rejected") and s.reviews:
+        raise HTTPException(409, "Session already has a final review decision")
+    run_pipeline(db, s, request.app.state, actor.name)
+    db.expire_all()  # reload relationships (new checks were added by foreign key)
+    return get_session(sid, request, db, actor)
+
+
+@router.post("/sessions/{sid}/review")
+def review(sid: str, body: ReviewSubmit, db: Session = Depends(get_db), actor: Actor = Depends(require_reviewer)):
+    s = _get_session(db, sid)
+    if s.decision is None:
+        raise HTTPException(409, "Run the checks before reviewing")
+    db.add(VerificationReview(session_id=s.id, reviewer=actor.name, decision=body.decision, reason=body.reason))
+    s.status = body.decision
+    audit(db, actor.name, "review_decision", s.id, decision=body.decision, automated_decision=s.decision)
+    db.commit()
+    return _summary(s)
+
+
+# ---------------------------------------------------------------- audit and report
+
+
+@router.get("/audit")
+def audit_log(session_id: str | None = None, limit: int = 200, db: Session = Depends(get_db),
+              actor: Actor = Depends(require_reviewer)):
+    q = select(AuditLog).order_by(AuditLog.id.desc()).limit(min(limit, 1000))
+    if session_id:
+        q = q.where(AuditLog.session_id == session_id)
+    return [{"at": _iso(a.at), "actor": a.actor, "action": a.action, "session_id": a.session_id,
+             "details": a.details} for a in db.scalars(q).all()]
+
+
+@router.get("/report")
+def report(db: Session = Depends(get_db), actor: Actor = Depends(require_reviewer)):
+    """One row per session with scores and outcomes, for threshold calibration and accuracy tracking."""
+    rows = []
+    for s in db.scalars(select(VerificationSession).order_by(VerificationSession.created_at)).all():
+        checks = {c.name: c for c in _latest_checks(s)}
+        last_review = s.reviews[-1] if s.reviews else None
+        face, live = checks.get("face_similarity"), checks.get("liveness_pad")
+        dup = checks.get("duplicate_document")
+        rows.append({
+            "session_id": s.id, "created_at": _iso(s.created_at), "document_type": s.document_type,
+            "issuing_country": s.issuing_country, "test_label": s.test_label, "fields_source": s.fields_source,
+            "corrected_field_count": len(s.corrected_fields or []),
+            "corrected_fields": ",".join(s.corrected_fields or []),
+            "automated_decision": s.decision, "status": s.status,
+            "face_similarity": face.score if face else None,
+            "liveness_score": live.score if live else None,
+            "quality_failures": sum(1 for c in checks.values() if c.name.startswith("quality_") and c.status == "fail"),
+            "rule_failures": sum(1 for c in checks.values()
+                                 if c.status == "fail" and not c.name.startswith(("quality_", "face_", "evidence_"))),
+            "duplicate": bool(dup and dup.status == "fail"),
+            "review_decision": last_review.decision if last_review else None,
+            "reviewer": last_review.reviewer if last_review else None,
+        })
+    return rows
+
+
+# ---------------------------------------------------------------- app factory
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if not settings.fingerprint_secret:
+            raise RuntimeError("FINGERPRINT_SECRET is not set (see .env.example)")
+        engine = make_engine(settings.database_url)
+        Base.metadata.create_all(engine)
+        app.state.settings = settings
+        app.state.SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+        app.state.storage = LocalEncryptedStorage(settings.storage_dir, settings.evidence_key)
+        app.state.cipher = FieldCipher(settings.evidence_key)
+        app.state.face = FaceEngine(settings.models_dir, settings.yunet_model, settings.sface_model,
+                                    settings.scrfd_model, settings.auraface_model, settings.face_calibration)
+        app.state.liveness = LivenessEngine(settings.models_dir, settings.liveness_model)
+        yield
+        engine.dispose()
+
+    app = FastAPI(title="Identity Verification POC", version="0.1.0", lifespan=lifespan)
+    app.include_router(router)
+    return app
+
+
+app = create_app()

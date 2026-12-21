@@ -1,0 +1,47 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: poc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-poc}
+      POSTGRES_DB: verification
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U poc -d verification"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: ./api
+    restart: unless-stopped   # comes back after a crash or a reboot
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://poc:${POSTGRES_PASSWORD:-poc}@db:5432/verification
+      STORAGE_DIR: /data/evidence
+      MODELS_DIR: /models
+    volumes:
+      - evidence:/data/evidence   # face models are built into the image (see api/Dockerfile)
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"   # localhost only
+
+  ui:
+    build: ./ui
+    restart: unless-stopped
+    environment:
+      API_URL: http://api:8000
+      SUBMITTER_KEY: ${API_KEY}
+      REVIEWER_KEY: ${REVIEWER_KEY}
+      REVIEWER_NAME: ${REVIEWER_NAME:-reviewer}
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8501:8501"   # localhost only
+
+volumes:
+  pgdata:
+  evidence:

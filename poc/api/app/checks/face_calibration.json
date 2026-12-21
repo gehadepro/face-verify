@@ -1,0 +1,22 @@
+{
+  "source": "internal benchmark: 94,500 pairs (1,143 same person, 93,357 different)",
+  "models": {
+    "SFace (YuNet)": {
+      "impostor_mean": 0.08545,
+      "impostor_std": 0.096334,
+      "threshold_1_in_100": 0.3103,
+      "threshold_1_in_1000": 0.3917
+    },
+    "AuraFace (SCRFD + flip)": {
+      "impostor_mean": 0.093796,
+      "impostor_std": 0.068873,
+      "threshold_1_in_100": 0.2931,
+      "threshold_1_in_1000": 0.3764
+    }
+  },
+  "combined_thresholds": {
+    "1_in_100": 2.2,
+    "1_in_1000": 3.1246,
+    "1_in_10000": 3.7363
+  }
+}

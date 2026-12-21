@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# One-command start for GitHub Codespaces (or any Linux machine):  bash start.sh
+#  - installs the Python packages and downloads the face models (only what is missing)
+#  - creates .env with random keys the first time; later starts reuse them, so the keys stay the same
+#  - makes port 8000 public in Codespaces and prints the links to share
+#  - starts the API, with the tester page at /
+# .env is git-ignored: the keys never go to GitHub.
+set -euo pipefail
+cd "$(dirname "$0")"
+PORT=8000
+
+if curl -s -m 3 "http://localhost:${PORT}/health" >/dev/null 2>&1; then
+  echo "The server is already running on port ${PORT} (started automatically). Log: /tmp/face-server.log"
+  [ -n "${CODESPACE_NAME:-}" ] && echo "Tester page: https://${CODESPACE_NAME}-${PORT}.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}/"
+  exit 0
+fi
+
+echo "== Installing packages (fast when already installed)"
+pip install -q -r requirements.txt
+
+echo "== Face models"
+python scripts/download_models.py models
+
+if [ ! -f .env ]; then
+  echo "== Creating .env with new random keys (kept for later starts)"
+  python - <<'EOF'
+import secrets
+from cryptography.fernet import Fernet
+lines = [
+    f"EVIDENCE_KEY={Fernet.generate_key().decode()}",
+    f"FINGERPRINT_SECRET={secrets.token_urlsafe(48)}",
+    f"API_KEY={secrets.token_urlsafe(24)}",
+    f"REVIEWER_KEY={secrets.token_urlsafe(24)}",
+    "MODELS_DIR=models",
+    "# Optional: uncomment and set to make colleagues enter a code once on the tester page",
+    "# TESTER_CODE=choose-a-code",
+]
+open(".env", "w").write("\n".join(lines) + "\n")
+EOF
+fi
+
+if [ -n "${CODESPACE_NAME:-}" ]; then
+  BASE="https://${CODESPACE_NAME}-${PORT}.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}"
+  # Make the port public so colleagues can open it (if this fails: Ports tab -> right-click 8000 -> Port Visibility -> Public)
+  (sleep 8; gh codespace ports visibility ${PORT}:public -c "$CODESPACE_NAME" >/dev/null 2>&1 \
+     && echo "== Port ${PORT} is public" \
+     || echo "== Could not make port ${PORT} public automatically: Ports tab -> right-click ${PORT} -> Port Visibility -> Public") &
+else
+  BASE="http://localhost:${PORT}"
+fi
+
+echo
+echo "======================================================================"
+echo " Tester page (share this):  ${BASE}/"
+echo " API docs:                  ${BASE}/docs"
+echo " $(grep '^API_KEY=' .env)      (for /v1/face/verify; not needed on the tester page)"
+grep -q '^TESTER_CODE=' .env && echo " Tester page access code:   $(grep '^TESTER_CODE=' .env | cut -d= -f2-)"
+echo " Stop with Ctrl+C. Start again later with:  bash start.sh"
+echo " If the server crashes (for example out of memory) it restarts by itself."
+echo "======================================================================"
+echo
+
+trap 'echo; echo "Stopped."; exit 0' INT TERM
+while true; do
+  uvicorn app.main:app --host 0.0.0.0 --port ${PORT} || true
+  echo "$(date '+%H:%M:%S') server stopped; restarting in 3 s (press Ctrl+C to quit)"
+  sleep 3
+done

@@ -1,0 +1,14 @@
+﻿# secrets and local data
+.env
+*.db
+data/
+secrets/
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+# downloaded models
+*.onnx
+# local work log
+/FEATURES.md

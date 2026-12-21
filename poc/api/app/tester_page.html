@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Face check: ID vs selfie</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #1d2330; --muted: #5f6b7a; --line: #dfe3e8;
+    --accent: #1f6feb; --ok: #1a7f4b; --ok-bg: #e6f4ec; --warn: #9a6200; --warn-bg: #fdf3e1;
+    --bad: #b42318; --bad-bg: #fdecea; --info-bg: #eef3fb;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .notice { background: var(--info-bg); border-radius: 10px; padding: 10px 14px; font-size: 14px; margin-bottom: 24px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 620px) { .grid { grid-template-columns: 1fr; } }
+  .drop { background: var(--card); border: 2px dashed var(--line); border-radius: 14px; min-height: 260px;
+          display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+          padding: 16px; cursor: pointer; position: relative; transition: border-color .15s, background .15s; }
+  .drop:hover, .drop.over { border-color: var(--accent); background: #f8fbff; }
+  .drop.filled { border-style: solid; }
+  .drop h2 { font-size: 17px; margin: 0 0 4px; }
+  .drop .hint { color: var(--muted); font-size: 14px; }
+  .drop img { max-width: 100%; max-height: 220px; border-radius: 8px; margin-top: 10px; object-fit: contain; }
+  .drop input { display: none; }
+  .actions { display: flex; gap: 12px; align-items: center; margin: 20px 0; flex-wrap: wrap; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 12px 28px; cursor: pointer; }
+  .primary { background: var(--accent); color: #fff; }
+  .primary:disabled { background: #a9c2ea; cursor: not-allowed; }
+  .ghost { background: transparent; color: var(--accent); padding: 12px 8px; }
+  .status { color: var(--muted); font-size: 14px; }
+  .result { border-radius: 14px; padding: 20px 22px; margin-top: 8px; display: none; }
+  .result.show { display: block; }
+  .result.match { background: var(--ok-bg); } .result.match .verdict { color: var(--ok); }
+  .result.review { background: var(--warn-bg); } .result.review .verdict { color: var(--warn); }
+  .result.no_match { background: var(--bad-bg); } .result.no_match .verdict { color: var(--bad); }
+  .result.retry, .result.error { background: #eef0f3; } .result.retry .verdict, .result.error .verdict { color: var(--ink); }
+  .verdict { font-size: 26px; font-weight: 700; margin: 0 0 4px; }
+  .reason { margin: 0 0 14px; }
+  .scale { position: relative; height: 10px; border-radius: 5px; margin: 26px 0 8px;
+           background: linear-gradient(90deg, #f3b8b2 0 var(--r), #f6d68f var(--r) var(--m), #9fd5b5 var(--m) 100%); }
+  .marker { position: absolute; top: -7px; width: 4px; height: 24px; background: var(--ink); border-radius: 2px; transform: translateX(-2px); }
+  .marker span { position: absolute; bottom: 28px; left: 50%; transform: translateX(-50%); font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .scale-labels { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  details { margin-top: 14px; font-size: 14px; }
+  summary { cursor: pointer; color: var(--muted); }
+  table { border-collapse: collapse; margin-top: 8px; }
+  td { padding: 3px 16px 3px 0; vertical-align: top; }
+  td:first-child { color: var(--muted); }
+  .code { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 20px; display: none; }
+  .code.show { display: block; }
+  .code input { font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; margin-right: 8px; }
+  footer { margin-top: 36px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Face check</h1>
+  <p class="sub">Is the person in the selfie the same person as on the ID or passport photo?</p>
+  <div class="notice">Test version. Use sample photos, or photos of people who agreed. Please don't use real customer documents.
+    Photos are checked and then discarded: nothing is saved.</div>
+
+  <div class="code" id="codeBox">
+    <strong>Access code</strong>
+    <p class="status" style="margin:4px 0 10px">Ask the person who shared this page for the code. This browser will remember it.</p>
+    <input id="codeInput" type="password" autocomplete="off" placeholder="Access code">
+    <button class="primary" id="codeSave" type="button">Save</button>
+  </div>
+
+  <div class="grid">
+    <label class="drop" id="dropId">
+      <h2>1. ID or passport photo</h2>
+      <div class="hint">Click to choose, or drop the image here</div>
+      <img id="prevId" alt="" hidden>
+      <input type="file" id="fileId" accept="image/*">
+    </label>
+    <label class="drop" id="dropSelfie">
+      <h2>2. Selfie</h2>
+      <div class="hint">Click to choose or take a photo, or drop the image here</div>
+      <img id="prevSelfie" alt="" hidden>
+      <input type="file" id="fileSelfie" accept="image/*" capture="user">
+    </label>
+  </div>
+
+  <div class="actions">
+    <button class="primary" id="check" type="button" disabled>Check</button>
+    <button class="ghost" id="reset" type="button" hidden>Check another pair</button>
+    <span class="status" id="status"></span>
+  </div>
+
+  <section class="result" id="result" aria-live="polite">
+    <p class="verdict" id="verdict"></p>
+    <p class="reason" id="reason"></p>
+    <div id="scaleWrap" hidden>
+      <div class="scale" id="scale"><div class="marker" id="marker"><span id="markerLabel"></span></div></div>
+      <div class="scale-labels"><span>Different people</span><span>Review</span><span>Same person</span></div>
+    </div>
+    <details id="more" hidden>
+      <summary>Details</summary>
+      <table id="detailTable"></table>
+    </details>
+  </section>
+
+  <footer>Models: SFace + AuraFace combined (free, open licences). "Same person" means a stranger would reach this
+    score about 1 time in 1,000. A person should make the final decision.</footer>
+</main>
+
+<script>
+(() => {
+  const MAX_SIDE = 1600;            // larger photos are shrunk before upload (the server works at 1280 px)
+  const files = { id: null, selfie: null };
+  const $ = id => document.getElementById(id);
+
+  function setup(kind, dropId, inputId, prevId) {
+    const drop = $(dropId), input = $(inputId), prev = $(prevId);
+    const take = file => {
+      if (!file || !file.type.startsWith("image/")) return;
+      files[kind] = file;
+      prev.src = URL.createObjectURL(file);
+      prev.hidden = false;
+      drop.classList.add("filled");
+      clearResult();
+      update();
+    };
+    input.addEventListener("change", () => take(input.files[0]));
+    ["dragenter", "dragover"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
+    ["dragleave", "drop"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove("over"); }));
+    drop.addEventListener("drop", ev => take(ev.dataTransfer.files[0]));
+  }
+  setup("id", "dropId", "fileId", "prevId");
+  setup("selfie", "dropSelfie", "fileSelfie", "prevSelfie");
+
+  function update() { $("check").disabled = !(files.id && files.selfie); }
+  function clearResult() { $("result").className = "result"; $("status").textContent = ""; }
+
+  async function shrink(file) {
+    try {
+      const bmp = await createImageBitmap(file);   // applies the photo's rotation (EXIF) in current browsers
+      const s = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+      if (s === 1 && file.size < 4e6) return file;
+      const c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      return await new Promise(r => c.toBlob(b => r(b || file), "image/jpeg", 0.92));
+    } catch { return file; }
+  }
+
+  const TEXT = {
+    match: ["Same person", "match"], review: ["Not sure: a person should compare", "review"],
+    no_match: ["Different people", "no_match"], retry: ["Try another photo", "retry"],
+  };
+
+  function show(data) {
+    const [verdict, cls] = TEXT[data.decision] || ["Something went wrong", "error"];
+    $("result").className = "result show " + cls;
+    $("verdict").textContent = verdict;
+    $("reason").textContent = data.reason || "";
+    const hasScore = typeof data.score === "number";
+    $("scaleWrap").hidden = !hasScore;
+    if (hasScore) {
+      const lo = -1, hi = Math.max(10, data.score + 1);
+      const pct = v => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100));
+      $("scale").style.setProperty("--r", pct(data.review_from) + "%");
+      $("scale").style.setProperty("--m", pct(data.match_from) + "%");
+      $("marker").style.left = pct(data.score) + "%";
+      $("markerLabel").textContent = "score " + data.score.toFixed(2);
+    }
+    const rows = [
+      ["Combined score", hasScore ? `${data.score.toFixed(2)} (same person from ${data.match_from.toFixed(2)}, review from ${data.review_from.toFixed(2)})` : "–"],
+      ["SFace score", data.sface_cosine ?? "–"],
+      ["AuraFace score", data.auraface_cosine ?? "–"],
+      ["Faces in the selfie", data.selfie_large_faces > 1 ? `${data.selfie_large_faces} (the most central one was used)` : (data.selfie_large_faces ?? "–")],
+      ["Time on the server", data.ms != null ? (data.ms / 1000).toFixed(1) + " s" : "–"],
+    ];
+    $("detailTable").innerHTML = "";
+    rows.forEach(([k, v]) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = "<td></td><td></td>";
+      tr.children[0].textContent = k; tr.children[1].textContent = v;
+      $("detailTable").appendChild(tr);
+    });
+    $("more").hidden = false;
+    $("reset").hidden = false;
+  }
+
+  function showError(msg) {
+    $("result").className = "result show error";
+    $("verdict").textContent = "Something went wrong";
+    $("reason").textContent = msg;
+    $("scaleWrap").hidden = true; $("more").hidden = true;
+  }
+
+  async function check() {
+    $("check").disabled = true;
+    clearResult(); $("status").textContent = "Checking… (the first check after a pause can take up to a minute)";
+    try {
+      const form = new FormData();
+      form.append("id_photo", await shrink(files.id), "id.jpg");
+      form.append("selfie", await shrink(files.selfie), "selfie.jpg");
+      const res = await fetch("app/verify", { method: "POST", body: form,
+                                              headers: { "X-Tester-Code": localStorage.getItem("testerCode") || "" } });
+      if (res.status === 401) { $("codeBox").classList.add("show"); $("status").textContent = "Enter the access code, then press Check again."; return; }
+      const data = await res.json().catch(() => ({}));
+      $("status").textContent = "";
+      if (!res.ok) { showError(data.detail || `Server error (${res.status}). Try again in a minute.`); return; }
+      show(data);
+    } catch (e) {
+      $("status").textContent = "";
+      showError("Could not reach the server. It may be asleep or stopped: ask the person who shared the link.");
+    } finally { update(); }
+  }
+
+  $("check").addEventListener("click", check);
+  $("codeSave").addEventListener("click", () => {
+    localStorage.setItem("testerCode", $("codeInput").value.trim());
+    $("codeBox").classList.remove("show"); $("status").textContent = "Saved. Press Check.";
+  });
+  $("reset").addEventListener("click", () => {
+    files.id = files.selfie = null;
+    ["prevId", "prevSelfie"].forEach(id => { $(id).hidden = true; $(id).removeAttribute("src"); });
+    ["dropId", "dropSelfie"].forEach(id => $(id).classList.remove("filled"));
+    ["fileId", "fileSelfie"].forEach(id => $(id).value = "");
+    clearResult(); $("reset").hidden = true; $("more").hidden = true; update();
+  });
+})();
+</script>
+</body>
+</html>

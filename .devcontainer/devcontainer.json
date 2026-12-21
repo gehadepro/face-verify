@@ -1,0 +1,11 @@
+{
+  // GitHub Codespaces setup: the face-verification server starts by itself whenever the codespace starts
+  // or wakes up. Log: /tmp/face-server.log. Manual start or links: bash poc/api/start.sh
+  "name": "face-verify",
+  "image": "mcr.microsoft.com/devcontainers/universal:latest",
+  "forwardPorts": [8000],
+  "portsAttributes": {
+    "8000": { "label": "Face check (tester page)", "onAutoForward": "notify" }
+  },
+  "postStartCommand": "setsid nohup bash poc/api/start.sh > /tmp/face-server.log 2>&1 < /dev/null &"
+}

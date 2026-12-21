@@ -1,0 +1,12 @@
+.env
+*.db
+data/
+api/models/*.onnx
+__pycache__/
+.pytest_cache/
+.venv/
+# test data, benchmarks and reports stay local; only the specimen-card scripts are shared
+testdata/*
+!testdata/make_testset.py
+!testdata/run_testset.py
+!testdata/contact_sheet.py
