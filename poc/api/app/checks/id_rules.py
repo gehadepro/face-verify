@@ -125,28 +125,52 @@ def candidates(lines, pat):
     return out
 
 
+_SWAP = {"6": "9", "9": "6"}
+
+
+def one_swap_fix(cand, check):
+    """The reader sometimes confuses the Arabic digits ٦ and ٩. If no number passes the check, try swapping a
+    single 6/9 in each candidate; keep the result only if exactly one corrected number passes. Every check used
+    here catches any single wrong digit, so one swap can't turn a right number into a different valid one;
+    two or more swaps could, so they are never tried."""
+    fixed = {}
+    for n in cand:
+        for i, ch in enumerate(n):
+            if ch in _SWAP:
+                m = n[:i] + _SWAP[ch] + n[i + 1:]
+                if check(m):
+                    fixed.setdefault(m, n)
+    return next(iter(fixed.items())) if len(fixed) == 1 else None
+
+
 def number_for(lines, c):
+    """(number, status, several, corrected_from); corrected_from is the misread number when one ٦/٩ was swapped"""
     d = COUNTRIES[c]
     cand = candidates(lines, d["pat"])
     good = [n for n in cand if d["check"] is None or d["check"](n)]
     if good:
-        return good[0], ("valid" if d["check"] else "format_only"), len(set(good)) > 1
-    return (cand[0], "invalid", False) if cand else ("", "none", False)
+        return good[0], ("valid" if d["check"] else "format_only"), len(set(good)) > 1, None
+    if cand and d["check"]:
+        fix = one_swap_fix(cand, d["check"])
+        if fix:
+            return fix[0], "valid", False, fix[1]
+    return (cand[0], "invalid", False, None) if cand else ("", "none", False, None)
 
 
 def analyse(lines):
     c, s = country_from_words(lines)
     how = "words"
     if c is None:
-        # no readable country name: only formats that hardly occur by chance may decide
+        # no readable country name: only formats that hardly occur by chance may decide (never a corrected one)
         for k in ("ARE", "EGY"):
-            if number_for(lines, k)[1] == "valid":
+            r = number_for(lines, k)
+            if r[1] == "valid" and r[3] is None:
                 c, how = k, "number"
                 break
     if c is None:
-        return dict(country=None, how="unknown", number="", status="none", several=False)
-    n, st, several = number_for(lines, c)
-    return dict(country=c, how=how, number=n, status=st, several=several)
+        return dict(country=None, how="unknown", number="", status="none", several=False, corrected_from=None)
+    n, st, several, fixed_from = number_for(lines, c)
+    return dict(country=c, how=how, number=n, status=st, several=several, corrected_from=fixed_from)
 
 
 # ---------- data held inside the number ----------

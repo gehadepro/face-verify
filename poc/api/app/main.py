@@ -138,7 +138,7 @@ def tester_verify(
 
 def _read_id_upload(request: Request, db: Session, actor_name: str, id_photo: UploadFile) -> dict:
     """Shared by the API endpoint and the tester page. The image stays in memory; the audit line holds only the
-    country, the number's status and the time taken (no number, no text)."""
+    country, the number's status, whether a ٦/٩ was corrected, and the time taken (no number, no text)."""
     st = request.app.state
     reader: IdReader = st.id_reader
     if not reader.available:
@@ -156,7 +156,8 @@ def _read_id_upload(request: Request, db: Session, actor_name: str, id_photo: Up
         r = reader.read(img)
     except RuntimeError as exc:
         raise HTTPException(503, f"ID reader not available: {exc}") from exc
-    audit(db, actor_name, "id_read", country=r["country"], status=r["status"], ms=r["ms"])
+    audit(db, actor_name, "id_read", country=r["country"], status=r["status"],
+          corrected=bool(r.get("corrected_from")), ms=r["ms"])
     db.commit()
     return r
 

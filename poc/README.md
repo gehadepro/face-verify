@@ -54,6 +54,9 @@ printed on the card, and the text read. **Advisory only:** nothing is accepted o
   a normal processor. If nothing useful is read, the photo is read again turned 180°, 90° and 270°.
 - Rules: `api/app/checks/id_rules.py`, for 18 Arab countries. Tested on real cards: Egypt, UAE, Palestine (check
   digits confirmed), Tunisia and Morocco (format only). The others are written but untested.
+- ٦/٩ fix: the reader sometimes confuses the Arabic digits ٦ and ٩. If a number fails its check digit and
+  swapping exactly one ٦/٩ makes it pass, that number is shown, marked as corrected (`corrected_from` holds the
+  misread). Never for countries without a check digit, never more than one swap.
 - Known weak points: small or blurry photos, Egyptian card backs, and printed Egyptian birth dates (often misread,
   so a "disagrees" there is not reliable yet).
 - Install: `requirements-id.txt` (PaddleOCR; `start.sh` installs it). It's optional: without it, or with

@@ -341,12 +341,13 @@
       : d.how === "number" ? "Recognised from the format of the ID number (the country name could not be read)."
       : "Recognised from the words printed on the card.";
 
-    const [bt, bc] = NUMBER[d.status] || ["–", "b-grey"];
+    const [bt, bc] = d.corrected_from ? ["Passes after one ٦/٩ fix", "b-warn"] : (NUMBER[d.status] || ["–", "b-grey"]);
     $("idNumberWrap").hidden = !d.country;
     $("idNumber").textContent = d.number || "";
     $("idNumberBadge").textContent = bt; $("idNumberBadge").className = "badge " + bc;
     $("idNumberNote").textContent =
-      d.status === "valid" ? (d.has_check_digit ? "Its check digit is right, so a misread digit is unlikely." : "It follows this country's rules.")
+      d.corrected_from ? `The reader read ${d.corrected_from}, which fails the check. Swapping one ٦ and ٩ (a common misread) gives this number, which passes. Compare it with the card.`
+      : d.status === "valid" ?(d.has_check_digit ? "Its check digit is right, so a misread digit is unlikely." : "It follows this country's rules.")
       : d.status === "format_only" ? "This country's numbers have no check digit we know, so only the length and shape were checked."
       : d.status === "invalid" ? "A number was found but it fails the check: most likely a digit was misread."
       : d.country ? "No number in this country's format was read." : "";

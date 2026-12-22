@@ -101,7 +101,7 @@ def test_tester_read_id_and_audit_has_no_number(client):
     assert client.post("/app/read-id", files={"id_photo": ("a.jpg", b"not an image", "image/jpeg")}).status_code == 400
     log = client.get("/audit", headers=REVIEWER).json()
     reads = [a for a in log if a["action"] == "id_read"]
-    assert reads and set(reads[0]["details"]) == {"country", "status", "ms"}
+    assert reads and set(reads[0]["details"]) == {"country", "status", "corrected", "ms"}
     assert "29001010100019" not in str(log)
 
 

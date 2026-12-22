@@ -35,6 +35,35 @@ def test_analyse_cases():
         assert (r["country"], r["status"]) == (country, status), lines
 
 
+def swap(n, i):
+    return n[:i] + {"6": "9", "9": "6"}[n[i]] + n[i + 1:]
+
+
+def test_one_six_nine_swap_is_corrected():
+    eg = finish("2960101010009", egypt)                        # invented; 9s at positions 1 and 12
+    misread = swap(eg, 1)                                       # the reader saw ٦ instead of ٩
+    r = analyse(["جمهورية مصر العربية", misread.translate(EA)])
+    assert (r["status"], r["number"], r["corrected_from"]) == ("valid", eg, misread)
+    ae_misread = swap(AE, 4)
+    r = analyse(["United Arab Emirates", ae_misread])
+    assert (r["status"], r["number"], r["corrected_from"]) == ("valid", AE, ae_misread)
+    assert analyse(["جمهورية مصر العربية", eg])["corrected_from"] is None      # clean read: nothing corrected
+
+
+def test_no_correction_without_check_digit_or_with_two_swaps():
+    r = analyse(["الجمهورية التونسية", "06123456"])            # Tunisia: no check digit, so nothing to correct
+    assert (r["status"], r["corrected_from"]) == ("format_only", None)
+    eg = finish("2960101010009", egypt)
+    two = swap(swap(eg, 1), 12)                                 # two misread digits: never guessed
+    r = analyse(["جمهورية مصر العربية", two])
+    assert (r["status"], r["number"], r["corrected_from"]) == ("invalid", two, None)
+
+
+def test_corrected_number_never_decides_the_country_alone():
+    r = analyse(["xx", swap(AE, 4)])                            # no country words, misread number
+    assert r["country"] is None
+
+
 def test_every_country_recognises_its_own_words():
     for c, d in COUNTRIES.items():
         for w in d["words"]:
