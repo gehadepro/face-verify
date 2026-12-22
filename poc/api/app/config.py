@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     auraface_model: str = "glintr100.onnx"           # AuraFace v1 matcher; absent -> SFace only
     face_calibration: str = ""                       # empty -> app/checks/face_calibration.json
     liveness_model: str = "minifasnet_v2_80x80.onnx"  # optional; absent -> liveness "not_available"
+    # ID card reading (PaddleOCR, requirements-id.txt); false or not installed -> /app/read-id answers 503
+    id_reader: bool = True
 
     # Quality thresholds (starting points, tune on real test captures)
     min_doc_short_side: int = 600

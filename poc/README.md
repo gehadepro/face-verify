@@ -38,10 +38,29 @@ curl -H "X-API-Key: $API_KEY" -F id_photo=@passport.jpg -F selfie=@selfie.jpg ht
 The full session flow uses the same engine (check `face_similarity`). OpenCV stays on 4.x (same as the
 benchmark); OpenCV 5 changes the networks' engine and could shift the scores.
 
-**Tester page** at `/`: two upload boxes and a **Check** button, with the result as "Same person", "Not sure" or
-"Different people". Colleagues need only the link: the server runs the check itself (`POST /app/verify`), so no
+**Tester page** at `/`: two tabs. **Face check**: two upload boxes and a **Check** button, with the result as "Same person", "Not sure" or
+"Different people". **Read an ID card**: see below. Colleagues need only the link: the server runs the check itself (`POST /app/verify`), so no
 API key or session ID is involved. Set `TESTER_CODE` in `.env` to make them enter a code once (the browser
 remembers it).
+
+## ID card reading (Arab national IDs)
+
+One photo of a national ID card in; out: the **country**, the **ID number** and whether it passes that country's
+rules, the facts the number holds (Egypt: birth date, gender, governorate; UAE: birth year) compared with what is
+printed on the card, and the text read. **Advisory only:** nothing is accepted or rejected, and nothing is stored
+(the audit line holds the country, the number's status and the time, never the number).
+
+- Reader: **PaddleOCR Arabic** (PP-OCRv5 mobile), the best of six free programs in our tests; about 5 s per card on
+  a normal processor. If nothing useful is read, the photo is read again turned 180°, 90° and 270°.
+- Rules: `api/app/checks/id_rules.py`, for 18 Arab countries. Tested on real cards: Egypt, UAE, Palestine (check
+  digits confirmed), Tunisia and Morocco (format only). The others are written but untested.
+- Known weak points: small or blurry photos, Egyptian card backs, and printed Egyptian birth dates (often misread,
+  so a "disagrees" there is not reliable yet).
+- Install: `requirements-id.txt` (PaddleOCR; `start.sh` installs it). It's optional: without it, or with
+  `ID_READER=false`, the face check works and the ID endpoints answer 503. The models (~20 MB) download on first start.
+
+**Endpoint:** `POST /v1/id/read` with form file `id_photo`, header `X-API-Key`. On the tester page: the
+**Read an ID card** tab (link ending in `/#id`).
 
 ## Run on GitHub Codespaces (free test server)
 

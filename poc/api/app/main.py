@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .audit import audit
 from .checks.face import FaceEngine
+from .checks.id_reader import IdReader
 from .checks.liveness import LivenessEngine
 from .checks.quality import encode_jpeg, load_upload
 from .config import Settings, get_settings
@@ -69,7 +70,7 @@ def _latest_checks(s: VerificationSession) -> list:
 def health(request: Request):
     st = request.app.state
     return {"status": "ok", "face_models": st.face.available, "face": st.face.status(),
-            "liveness_model": st.liveness.available}
+            "liveness_model": st.liveness.available, "id_reader": st.id_reader.status()}
 
 
 # ---------------------------------------------------------------- simple face match
@@ -130,6 +131,52 @@ def tester_verify(
     if code and not hmac.compare_digest(x_tester_code.encode(), code.encode()):
         raise HTTPException(401, "Access code required")
     return _verify_uploads(request, db, "tester-page", id_photo, selfie)
+
+
+# ---------------------------------------------------------------- ID card reading (advisory, nothing stored)
+
+
+def _read_id_upload(request: Request, db: Session, actor_name: str, id_photo: UploadFile) -> dict:
+    """Shared by the API endpoint and the tester page. The image stays in memory; the audit line holds only the
+    country, the number's status and the time taken (no number, no text)."""
+    st = request.app.state
+    reader: IdReader = st.id_reader
+    if not reader.available:
+        why = reader.error or ("turned off (ID_READER=false)" if not reader.enabled
+                               else "PaddleOCR is not installed (pip install -r requirements-id.txt)")
+        raise HTTPException(503, f"ID reader not available: {why}")
+    data = id_photo.file.read(st.settings.max_upload_bytes + 1)
+    if len(data) > st.settings.max_upload_bytes:
+        raise HTTPException(413, "id_photo: file too large")
+    try:
+        img = load_upload(data)
+    except ValueError as exc:
+        raise HTTPException(400, f"id_photo: invalid image: {exc}") from exc
+    try:
+        r = reader.read(img)
+    except RuntimeError as exc:
+        raise HTTPException(503, f"ID reader not available: {exc}") from exc
+    audit(db, actor_name, "id_read", country=r["country"], status=r["status"], ms=r["ms"])
+    db.commit()
+    return r
+
+
+@router.post("/v1/id/read")
+def id_read(request: Request, id_photo: UploadFile = File(...), db: Session = Depends(get_db),
+            actor: Actor = Depends(authenticate)):
+    """One ID card photo in: country, ID number and its check, data in the number vs data printed on the card,
+    and the text read. Advisory only (no decision). Nothing is stored."""
+    return _read_id_upload(request, db, actor.name, id_photo)
+
+
+@router.post("/app/read-id", include_in_schema=False)
+def tester_read_id(request: Request, id_photo: UploadFile = File(...), x_tester_code: str = Header(default=""),
+                   db: Session = Depends(get_db)):
+    """Used by the tester page, with the same access code as the face check."""
+    code = request.app.state.settings.tester_code
+    if code and not hmac.compare_digest(x_tester_code.encode(), code.encode()):
+        raise HTTPException(401, "Access code required")
+    return _read_id_upload(request, db, "tester-page", id_photo)
 
 
 # ---------------------------------------------------------------- sessions
@@ -358,6 +405,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.face = FaceEngine(settings.models_dir, settings.yunet_model, settings.sface_model,
                                     settings.scrfd_model, settings.auraface_model, settings.face_calibration)
         app.state.liveness = LivenessEngine(settings.models_dir, settings.liveness_model)
+        app.state.id_reader = IdReader(settings.id_reader)
+        app.state.id_reader.warm_up()
         yield
         engine.dispose()
 

@@ -26,6 +26,7 @@ def settings(tmp_path):
         api_key="test-submitter",
         reviewer_key="test-reviewer",
         models_dir=str(tmp_path / "no-models"),  # face/liveness report "not_available"
+        id_reader=False,                          # no PaddleOCR in tests: /app/read-id answers 503
         _env_file=None,
     )
 

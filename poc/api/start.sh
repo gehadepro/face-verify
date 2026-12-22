@@ -17,6 +17,17 @@ fi
 
 echo "== Installing packages (fast when already installed)"
 pip install -q -r requirements.txt
+echo "== ID card reader (PaddleOCR; optional: the face check works without it)"
+if ! python -c "import paddleocr" >/dev/null 2>&1; then
+  pip install -q -r requirements-id.txt || echo "   Could not install the ID reader; the face check still works"
+fi
+# PaddleOCR brings its own older OpenCV (opencv-contrib-python 4.10), which then replaces ours. PaddleOCR refuses to
+# start if that package is removed, so it stays installed and our OpenCV is written back over its files: the face
+# check keeps the version it was benchmarked with (4.14 or later).
+if ! python -c "import cv2, sys; v = cv2.__version__.split('.'); sys.exit(0 if (int(v[0]), int(v[1])) >= (4, 14) else 1)" >/dev/null 2>&1; then
+  pip install -q --force-reinstall --no-deps "opencv-python-headless>=4.14,<5"
+fi
+python -c "import cv2; print('   OpenCV', cv2.__version__)"
 
 echo "== Face models"
 python scripts/download_models.py models
@@ -53,7 +64,7 @@ echo
 echo "======================================================================"
 echo " Tester page (share this):  ${BASE}/"
 echo " API docs:                  ${BASE}/docs"
-echo " $(grep '^API_KEY=' .env)      (for /v1/face/verify; not needed on the tester page)"
+echo " $(grep '^API_KEY=' .env)      (for /v1/face/verify and /v1/id/read; not needed on the tester page)"
 grep -q '^TESTER_CODE=' .env && echo " Tester page access code:   $(grep '^TESTER_CODE=' .env | cut -d= -f2-)"
 echo " Stop with Ctrl+C. Start again later with:  bash start.sh"
 echo " If the server crashes (for example out of memory) it restarts by itself."

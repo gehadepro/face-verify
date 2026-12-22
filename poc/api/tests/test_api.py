@@ -69,6 +69,42 @@ def test_tester_page_access_code(settings):
         assert c.post("/app/verify", files=files(), headers={"X-Tester-Code": "secret-code"}).status_code == 503
 
 
+def test_id_reader_off_gives_503(client):
+    h = client.get("/health").json()
+    assert h["id_reader"]["enabled"] is False
+    f = {"id_photo": ("a.jpg", jpeg(800, 500, 1), "image/jpeg")}
+    assert client.post("/v1/id/read", files=f).status_code == 401
+    r = client.post("/app/read-id", files=f)
+    assert r.status_code == 503 and "ID_READER=false" in r.json()["detail"]
+
+
+class FakeReader:
+    """Stands in for PaddleOCR: returns what IdReader.read would, for an invented Egyptian card."""
+    available, enabled, error = True, True, None
+
+    def status(self):
+        return {"enabled": True, "installed": True, "ready": True, "error": None}
+
+    def read(self, img):
+        from app.checks.id_rules import read_card
+        lines = ["جمهورية مصر العربية", "29001010100019"]
+        return {**read_card(lines), "country_name": "Egypt", "rules_tested_on_real_cards": True,
+                "has_check_digit": True, "lines": [{"text": t, "confidence": 0.99} for t in lines],
+                "turned_degrees": 0, "ms": 5}
+
+
+def test_tester_read_id_and_audit_has_no_number(client):
+    client.app.state.id_reader = FakeReader()
+    r = client.post("/app/read-id", files={"id_photo": ("a.jpg", jpeg(800, 500, 1), "image/jpeg")})
+    assert r.status_code == 200, r.text
+    assert r.json()["country"] == "EGY" and r.json()["country_name"] == "Egypt"
+    assert client.post("/app/read-id", files={"id_photo": ("a.jpg", b"not an image", "image/jpeg")}).status_code == 400
+    log = client.get("/audit", headers=REVIEWER).json()
+    reads = [a for a in log if a["action"] == "id_read"]
+    assert reads and set(reads[0]["details"]) == {"country", "status", "ms"}
+    assert "29001010100019" not in str(log)
+
+
 def test_happy_path_goes_to_review_then_verified(client):
     sid = new_saudi_session(client)
     result = run(client, sid)

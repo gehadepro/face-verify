@@ -1,0 +1,4 @@
+# ID card reading (PaddleOCR, the winner of benchmark run 2). Installed after requirements.txt by start.sh.
+# Models (~20 MB) are fetched by PaddleOCR on first start and cached in ~/.paddlex.
+paddlepaddle>=3.0,<4
+paddleocr>=3.0,<4

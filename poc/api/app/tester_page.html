@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Face check: ID vs selfie</title>
+<title>Identity check: tester page</title>
 <style>
   :root {
     --bg: #f6f7f9; --card: #fff; --ink: #1d2330; --muted: #5f6b7a; --line: #dfe3e8;
@@ -55,12 +55,28 @@
   .code.show { display: block; }
   .code input { font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; margin-right: 8px; }
   footer { margin-top: 36px; color: var(--muted); font-size: 13px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 0 0 20px; }
+  .tab { background: none; border-radius: 10px 10px 0 0; padding: 10px 18px; color: var(--muted); border-bottom: 3px solid transparent; }
+  .tab.on { color: var(--ink); border-bottom-color: var(--accent); }
+  .pane[hidden] { display: none; }
+  .one { max-width: 520px; }
+  .result.id { background: var(--card); border: 1px solid var(--line); }
+  .badge { display: inline-block; font-size: 13px; font-weight: 600; border-radius: 6px; padding: 2px 9px; }
+  .b-ok { background: var(--ok-bg); color: var(--ok); } .b-warn { background: var(--warn-bg); color: var(--warn); }
+  .b-bad { background: var(--bad-bg); color: var(--bad); } .b-grey { background: #eef0f3; color: var(--muted); }
+  .facts { width: 100%; margin: 6px 0 4px; } .facts th { text-align: left; font-size: 13px; color: var(--muted); font-weight: 600; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--line); }
+  .facts td { padding: 6px 16px 6px 0; border-bottom: 1px solid var(--line); } .facts td:first-child { color: var(--ink); }
+  .num { font: 600 20px/1.3 ui-monospace, Consolas, monospace; letter-spacing: .5px; }
+  .notes { margin: 12px 0 0; padding-left: 18px; font-size: 14px; color: var(--muted); }
+  .lines td { padding: 2px 16px 2px 0; } .lines td:first-child { color: var(--ink); }
 </style>
 </head>
 <body>
 <main>
-  <h1>Face check</h1>
-  <p class="sub">Is the person in the selfie the same person as on the ID or passport photo?</p>
+  <div class="tabs" role="tablist">
+    <button class="tab on" id="tabFace" type="button" role="tab">Face check</button>
+    <button class="tab" id="tabId" type="button" role="tab">Read an ID card</button>
+  </div>
   <div class="notice">Test version. Use sample photos, or photos of people who agreed. Please don't use real customer documents.
     Photos are checked and then discarded: nothing is saved.</div>
 
@@ -70,6 +86,10 @@
     <input id="codeInput" type="password" autocomplete="off" placeholder="Access code">
     <button class="primary" id="codeSave" type="button">Save</button>
   </div>
+
+  <div class="pane" id="paneFace">
+  <h1>Face check</h1>
+  <p class="sub">Is the person in the selfie the same person as on the ID or passport photo?</p>
 
   <div class="grid">
     <label class="drop" id="dropId">
@@ -107,12 +127,59 @@
 
   <footer>Models: SFace + AuraFace combined (free, open licences). "Same person" means a stranger would reach this
     score about 1 time in 1,000. A person should make the final decision.</footer>
+  </div>
+
+  <div class="pane" id="paneId" hidden>
+  <h1>Read an ID card</h1>
+  <p class="sub">Which country is the card from, what is the ID number, and does it agree with what is printed on the card?</p>
+
+  <label class="drop one" id="dropCard">
+    <h2>National ID card photo</h2>
+    <div class="hint">Front side works best. Click to choose or take a photo, or drop the image here.
+      Fill the photo with the card, upright, sharp, without glare.</div>
+    <img id="prevCard" alt="" hidden>
+    <input type="file" id="fileCard" accept="image/*" capture="environment">
+  </label>
+
+  <div class="actions">
+    <button class="primary" id="read" type="button" disabled>Read</button>
+    <button class="ghost" id="resetCard" type="button" hidden>Read another card</button>
+    <span class="status" id="idStatus"></span>
+  </div>
+
+  <section class="result id" id="idResult" aria-live="polite">
+    <p class="verdict" id="idCountry"></p>
+    <p class="reason" id="idHow"></p>
+    <div id="idNumberWrap">
+      <div class="status">ID number</div>
+      <div><span class="num" id="idNumber" dir="ltr"></span> <span class="badge" id="idNumberBadge"></span></div>
+      <p class="status" id="idNumberNote" style="margin:4px 0 0"></p>
+    </div>
+    <div id="factsWrap" hidden>
+      <h3 style="font-size:16px;margin:18px 0 2px">The number compared with the card</h3>
+      <table class="facts" id="facts"></table>
+    </div>
+    <div id="printedWrap" hidden>
+      <h3 style="font-size:16px;margin:18px 0 2px">Also read on the card</h3>
+      <table class="facts" id="printedTable"></table>
+    </div>
+    <ul class="notes" id="idNotes"></ul>
+    <details id="idMore" hidden>
+      <summary>Text read from the card</summary>
+      <table class="lines" id="lineTable"></table>
+    </details>
+  </section>
+
+  <footer>Reader: PaddleOCR Arabic (free, open licence), the best of six programs in our tests. It reports what it read and
+    whether the details agree: it does not accept or reject anyone. Tested on cards from Egypt, the UAE, Palestine, Tunisia
+    and Morocco; other Arab countries' rules are written but not yet tried on real cards.</footer>
+  </div>
 </main>
 
 <script>
 (() => {
   const MAX_SIDE = 1600;            // larger photos are shrunk before upload (the server works at 1280 px)
-  const files = { id: null, selfie: null };
+  const files = { id: null, selfie: null, card: null };
   const $ = id => document.getElementById(id);
 
   function setup(kind, dropId, inputId, prevId) {
@@ -133,9 +200,23 @@
   }
   setup("id", "dropId", "fileId", "prevId");
   setup("selfie", "dropSelfie", "fileSelfie", "prevSelfie");
+  setup("card", "dropCard", "fileCard", "prevCard");
 
-  function update() { $("check").disabled = !(files.id && files.selfie); }
-  function clearResult() { $("result").className = "result"; $("status").textContent = ""; }
+  function update() { $("check").disabled = !(files.id && files.selfie); $("read").disabled = !files.card; }
+  function clearResult() {
+    $("result").className = "result"; $("status").textContent = "";
+    $("idResult").className = "result id"; $("idStatus").textContent = "";
+  }
+
+  function showTab(which) {
+    const face = which === "face";
+    $("paneFace").hidden = !face; $("paneId").hidden = face;
+    $("tabFace").classList.toggle("on", face); $("tabId").classList.toggle("on", !face);
+    history.replaceState(null, "", face ? location.pathname : "#id");
+  }
+  $("tabFace").addEventListener("click", () => showTab("face"));
+  $("tabId").addEventListener("click", () => showTab("id"));
+  if (location.hash === "#id") showTab("id");
 
   async function shrink(file) {
     try {
@@ -225,6 +306,128 @@
     ["dropId", "dropSelfie"].forEach(id => $(id).classList.remove("filled"));
     ["fileId", "fileSelfie"].forEach(id => $(id).value = "");
     clearResult(); $("reset").hidden = true; $("more").hidden = true; update();
+  });
+
+  // ------------------------------------------------------------------ ID card reading
+  const NUMBER = {
+    valid: ["Passes the check", "b-ok"],
+    format_only: ["Right format", "b-warn"],
+    invalid: ["Breaks the country's rules", "b-bad"],
+    none: ["Not found", "b-grey"],
+  };
+  const COMPARE = { match: ["Agrees", "b-ok"], mismatch: ["Disagrees", "b-bad"], not_readable: ["Not readable", "b-grey"] };
+  const FACT = { birth_date: "Birth date", birth_year: "Birth year", gender: "Gender", governorate: "Born in", holder: "Holder" };
+  const GENDER = { M: "Male", F: "Female" };
+  const nice = (k, v) => v == null || v === "" ? "–" : (k === "gender" ? (GENDER[v] || v) : String(v));
+
+  function cell(tr, content, cls) {
+    const td = document.createElement("td");
+    if (content instanceof Node) td.appendChild(content); else td.textContent = content;
+    if (cls) td.className = cls;
+    tr.appendChild(td);
+  }
+  function badge(text, cls) { const s = document.createElement("span"); s.className = "badge " + cls; s.textContent = text; return s; }
+  function head(table, cols) {
+    table.innerHTML = "";
+    const tr = document.createElement("tr");
+    cols.forEach(c => { const th = document.createElement("th"); th.textContent = c; tr.appendChild(th); });
+    table.appendChild(tr);
+  }
+
+  function showId(d) {
+    $("idResult").className = "result show id";
+    $("idCountry").textContent = d.country ? d.country_name : "Country not recognised";
+    $("idHow").textContent = !d.country ? "No country name was read, and no number in a format we know for sure. Try a sharper, upright photo of the front."
+      : d.how === "number" ? "Recognised from the format of the ID number (the country name could not be read)."
+      : "Recognised from the words printed on the card.";
+
+    const [bt, bc] = NUMBER[d.status] || ["–", "b-grey"];
+    $("idNumberWrap").hidden = !d.country;
+    $("idNumber").textContent = d.number || "";
+    $("idNumberBadge").textContent = bt; $("idNumberBadge").className = "badge " + bc;
+    $("idNumberNote").textContent =
+      d.status === "valid" ? (d.has_check_digit ? "Its check digit is right, so a misread digit is unlikely." : "It follows this country's rules.")
+      : d.status === "format_only" ? "This country's numbers have no check digit we know, so only the length and shape were checked."
+      : d.status === "invalid" ? "A number was found but it fails the check: most likely a digit was misread."
+      : d.country ? "No number in this country's format was read." : "";
+
+    // facts held in the number vs printed on the card
+    const dec = d.decoded || {}, prt = d.printed || {}, cmp = d.compare || {};
+    const keys = Object.keys(dec);
+    $("factsWrap").hidden = !keys.length;
+    head($("facts"), ["", "In the ID number", "Printed on the card", ""]);
+    keys.forEach(k => {
+      const tr = document.createElement("tr");
+      const printedKey = k === "birth_year" ? "birth_date" : k;
+      cell(tr, FACT[k] || k); cell(tr, nice(k, dec[k]));
+      cell(tr, k in cmp ? nice(k, prt[printedKey]) : "");
+      const c = COMPARE[cmp[k]]; cell(tr, c ? badge(...c) : "");
+      $("facts").appendChild(tr);
+    });
+
+    const shown = new Set(keys.map(k => k === "birth_year" ? "birth_date" : k));
+    const extra = [["name", "Name"], ["birth_date", "Birth date"], ["expiry_date", "Expiry date"], ["gender", "Gender"]]
+      .filter(([k]) => prt[k] && !shown.has(k));
+    $("printedWrap").hidden = !extra.length;
+    $("printedTable").innerHTML = "";
+    extra.forEach(([k, label]) => {
+      const tr = document.createElement("tr"), v = document.createElement("bdi");
+      v.textContent = nice(k, prt[k]); cell(tr, label); cell(tr, v); tr.lastChild.style.width = "75%";
+      $("printedTable").appendChild(tr);
+    });
+
+    const notes = [];
+    if (d.country === "EGY" && cmp.birth_date === "mismatch")
+      notes.push("Egyptian birth dates are often misread in our tests, so this disagreement is not reliable yet.");
+    if (d.rules_tested_on_real_cards === false) notes.push(`The rules for ${d.country_name} are written but were never tried on real cards.`);
+    if (d.several) notes.push("More than one number passed the check; the first one is shown.");
+    if (d.turned_degrees) notes.push(`The photo was read turned ${d.turned_degrees}°.`);
+    notes.push(`Read in ${(d.ms / 1000).toFixed(1)} s. Nothing was saved.`);
+    $("idNotes").innerHTML = "";
+    notes.forEach(n => { const li = document.createElement("li"); li.textContent = n; $("idNotes").appendChild(li); });
+
+    $("lineTable").innerHTML = "";
+    (d.lines || []).forEach(l => {
+      const tr = document.createElement("tr");
+      cell(tr, l.text); tr.firstChild.dir = "auto"; cell(tr, Math.round(l.confidence * 100) + "% sure");
+      $("lineTable").appendChild(tr);
+    });
+    $("idMore").hidden = !(d.lines || []).length;
+    $("resetCard").hidden = false;
+  }
+
+  function showIdError(msg) {
+    $("idResult").className = "result show id";
+    $("idCountry").textContent = "Something went wrong"; $("idHow").textContent = msg;
+    ["idNumberWrap", "factsWrap", "printedWrap", "idMore"].forEach(id => $(id).hidden = true);
+    $("idNotes").innerHTML = "";
+  }
+
+  async function readCard() {
+    $("read").disabled = true;
+    clearResult(); $("idStatus").textContent = "Reading… (usually 5 to 20 seconds; longer if the photo is sideways)";
+    try {
+      const form = new FormData();
+      form.append("id_photo", await shrink(files.card), "card.jpg");
+      const res = await fetch("app/read-id", { method: "POST", body: form,
+                                               headers: { "X-Tester-Code": localStorage.getItem("testerCode") || "" } });
+      if (res.status === 401) { $("codeBox").classList.add("show"); $("idStatus").textContent = "Enter the access code, then press Read again."; return; }
+      const data = await res.json().catch(() => ({}));
+      $("idStatus").textContent = "";
+      if (!res.ok) { showIdError(data.detail || `Server error (${res.status}). Try again in a minute.`); return; }
+      showId(data);
+    } catch (e) {
+      $("idStatus").textContent = "";
+      showIdError("Could not reach the server. It may be asleep or stopped: ask the person who shared the link.");
+    } finally { update(); }
+  }
+
+  $("read").addEventListener("click", readCard);
+  $("resetCard").addEventListener("click", () => {
+    files.card = null;
+    $("prevCard").hidden = true; $("prevCard").removeAttribute("src");
+    $("dropCard").classList.remove("filled"); $("fileCard").value = "";
+    clearResult(); $("resetCard").hidden = true; update();
   });
 })();
 </script>
