@@ -59,6 +59,29 @@ def test_no_correction_without_check_digit_or_with_two_swaps():
     assert (r["status"], r["number"], r["corrected_from"]) == ("invalid", two, None)
 
 
+def test_two_misreads_are_never_fixed_wrongly():
+    """Search invented Egyptian numbers for the trap: two 6/9 misread, and swapping a third (correct) 6/9 passes
+    the check by chance. The old rule would show that wrong number as corrected; now no fix is made."""
+    from app.checks.id_rules import EGY_GOV, one_swap_fix
+    import random
+    rnd, traps = random.Random(7), 0
+    for _ in range(4000):
+        body = f"2{rnd.randint(40, 99)}{rnd.randint(1, 12):02d}{rnd.randint(1, 28):02d}{rnd.choice(sorted(EGY_GOV))}{rnd.randint(0, 9999):04d}"
+        eg = finish(body, egypt)
+        pos = [i for i, c in enumerate(eg) if c in "69"]
+        if len(pos) < 3:
+            continue
+        read = swap(swap(eg, pos[0]), pos[1])
+        if egypt(read):
+            continue
+        chance = [swap(read, i) for i in pos[2:] if egypt(swap(read, i))]
+        if not chance:
+            continue
+        traps += 1
+        assert one_swap_fix([read], egypt) is None, (eg, read, chance)
+    assert traps >= 3            # the trap really occurs, so the test means something
+
+
 def test_corrected_number_never_decides_the_country_alone():
     r = analyse(["xx", swap(AE, 4)])                            # no country words, misread number
     assert r["country"] is None

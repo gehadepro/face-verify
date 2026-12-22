@@ -56,7 +56,9 @@ printed on the card, and the text read. **Advisory only:** nothing is accepted o
   digits confirmed), Tunisia and Morocco (format only). The others are written but untested.
 - ٦/٩ fix: the reader sometimes confuses the Arabic digits ٦ and ٩. If a number fails its check digit and
   swapping exactly one ٦/٩ makes it pass, that number is shown, marked as corrected (`corrected_from` holds the
-  misread). Never for countries without a check digit, never more than one swap.
+  misread). Never for countries without a check digit, never more than one swap, and not if a pair of ٦/٩ swaps
+  would also pass (then two digits may be misread). Egypt's check digit misses some ٦/٩ misreads in the birth
+  year's tens digit or the governorate code (when the check digit is 1), so those pass without any correction.
 - Known weak points: small or blurry photos, Egyptian card backs, and printed Egyptian birth dates (often misread,
   so a "disagrees" there is not reliable yet).
 - Install: `requirements-id.txt` (PaddleOCR; `start.sh` installs it). It's optional: without it, or with
