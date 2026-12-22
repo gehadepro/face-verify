@@ -69,6 +69,16 @@
   .num { font: 600 20px/1.3 ui-monospace, Consolas, monospace; letter-spacing: .5px; }
   .notes { margin: 12px 0 0; padding-left: 18px; font-size: 14px; color: var(--muted); }
   .lines td { padding: 2px 16px 2px 0; } .lines td:first-child { color: var(--ink); }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+  @media (max-width: 760px) { .grid3 { grid-template-columns: 1fr; } }
+  .grid3 .drop { min-height: 220px; } .grid3 .drop img { max-height: 170px; }
+  .opt { font-weight: 400; color: var(--muted); font-size: 14px; }
+  .banner { border-radius: 12px; padding: 14px 18px; margin-bottom: 14px; }
+  .banner.ok { background: var(--ok-bg); } .banner.ok .verdict { color: var(--ok); }
+  .banner.review { background: var(--warn-bg); } .banner.review .verdict { color: var(--warn); }
+  .banner.retake { background: #eef0f3; } .banner.retake .verdict { color: var(--ink); }
+  .checks td { vertical-align: top; padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); }
+  .checks td:first-child { white-space: nowrap; } .checks td:nth-child(2) { font-weight: 600; white-space: nowrap; color: var(--ink); }
 </style>
 </head>
 <body>
@@ -76,6 +86,7 @@
   <div class="tabs" role="tablist">
     <button class="tab on" id="tabFace" type="button" role="tab">Face check</button>
     <button class="tab" id="tabId" type="button" role="tab">Read an ID card</button>
+    <button class="tab" id="tabFull" type="button" role="tab">Full check</button>
   </div>
   <div class="notice">Test version. Use sample photos, or photos of people who agreed. Please don't use real customer documents.
     Photos are checked and then discarded: nothing is saved.</div>
@@ -174,12 +185,63 @@
     whether the details agree: it does not accept or reject anyone. Tested on cards from Egypt, the UAE, Palestine, Tunisia
     and Morocco; other Arab countries' rules are written but not yet tried on real cards.</footer>
   </div>
+
+  <div class="pane" id="paneFull" hidden>
+  <h1>Full check</h1>
+  <p class="sub">Selfie and ID card together: is it the same person, is the card readable and valid, and is everything on it consistent?</p>
+
+  <div class="grid3">
+    <label class="drop" id="dropFSelfie">
+      <h2>1. Selfie</h2>
+      <div class="hint">Click to choose or take a photo, or drop it here</div>
+      <img id="prevFSelfie" alt="" hidden>
+      <input type="file" id="fileFSelfie" accept="image/*" capture="user">
+    </label>
+    <label class="drop" id="dropFFront">
+      <h2>2. ID card, front</h2>
+      <div class="hint">The side with the photo. Upright, sharp, filling the photo.</div>
+      <img id="prevFFront" alt="" hidden>
+      <input type="file" id="fileFFront" accept="image/*" capture="environment">
+    </label>
+    <label class="drop" id="dropFBack">
+      <h2>3. ID card, back <span class="opt">(optional)</span></h2>
+      <div class="hint">Adds a second reading of the ID number, and details printed on the back.</div>
+      <img id="prevFBack" alt="" hidden>
+      <input type="file" id="fileFBack" accept="image/*" capture="environment">
+    </label>
+  </div>
+
+  <div class="actions">
+    <button class="primary" id="runFull" type="button" disabled>Run full check</button>
+    <button class="ghost" id="resetFull" type="button" hidden>Start again</button>
+    <span class="status" id="fullStatus"></span>
+  </div>
+
+  <section class="result id" id="fullResult" aria-live="polite">
+    <div class="banner" id="fullBanner"><p class="verdict" id="fullVerdict" style="margin:0"></p></div>
+    <table class="checks" id="fullChecks" style="width:100%"></table>
+    <div id="fullFactsWrap" hidden>
+      <h3 style="font-size:16px;margin:18px 0 2px">ID card</h3>
+      <table class="facts" id="fullFacts"></table>
+    </div>
+    <details id="fullMore">
+      <summary>Details: face scores and the text read</summary>
+      <table id="fullFace" style="margin:8px 0"></table>
+      <div class="status" style="margin-top:8px">Text read on the front</div><table class="lines" id="fullTextFront"></table>
+      <div id="fullBackText" hidden><div class="status" style="margin-top:8px">Text read on the back</div><table class="lines" id="fullTextBack"></table></div>
+    </details>
+  </section>
+
+  <footer>Combines the face check (SFace + AuraFace) and the ID reader (PaddleOCR Arabic). It never approves or rejects
+    anyone: "Everything matches" means every check passed, and a person makes the final decision. The birth date inside
+    the ID number counts as the truth; the printed date may be misread.</footer>
+  </div>
 </main>
 
 <script>
 (() => {
   const MAX_SIDE = 1600;            // larger photos are shrunk before upload (the server works at 1280 px)
-  const files = { id: null, selfie: null, card: null };
+  const files = { id: null, selfie: null, card: null, fSelfie: null, fFront: null, fBack: null };
   const $ = id => document.getElementById(id);
 
   function setup(kind, dropId, inputId, prevId) {
@@ -201,22 +263,28 @@
   setup("id", "dropId", "fileId", "prevId");
   setup("selfie", "dropSelfie", "fileSelfie", "prevSelfie");
   setup("card", "dropCard", "fileCard", "prevCard");
+  setup("fSelfie", "dropFSelfie", "fileFSelfie", "prevFSelfie");
+  setup("fFront", "dropFFront", "fileFFront", "prevFFront");
+  setup("fBack", "dropFBack", "fileFBack", "prevFBack");
 
-  function update() { $("check").disabled = !(files.id && files.selfie); $("read").disabled = !files.card; }
+  function update() {
+    $("check").disabled = !(files.id && files.selfie); $("read").disabled = !files.card;
+    $("runFull").disabled = !(files.fSelfie && files.fFront);
+  }
   function clearResult() {
     $("result").className = "result"; $("status").textContent = "";
     $("idResult").className = "result id"; $("idStatus").textContent = "";
+    $("fullResult").className = "result id"; $("fullStatus").textContent = "";
   }
 
+  const TABS = { face: ["tabFace", "paneFace", ""], id: ["tabId", "paneId", "#id"], full: ["tabFull", "paneFull", "#full"] };
   function showTab(which) {
-    const face = which === "face";
-    $("paneFace").hidden = !face; $("paneId").hidden = face;
-    $("tabFace").classList.toggle("on", face); $("tabId").classList.toggle("on", !face);
-    history.replaceState(null, "", face ? location.pathname : "#id");
+    for (const [k, [tab, pane]] of Object.entries(TABS)) { $(pane).hidden = k !== which; $(tab).classList.toggle("on", k === which); }
+    history.replaceState(null, "", TABS[which][2] || location.pathname);
   }
-  $("tabFace").addEventListener("click", () => showTab("face"));
-  $("tabId").addEventListener("click", () => showTab("id"));
+  Object.entries(TABS).forEach(([k, [tab]]) => $(tab).addEventListener("click", () => showTab(k)));
   if (location.hash === "#id") showTab("id");
+  if (location.hash === "#full") showTab("full");
 
   async function shrink(file) {
     try {
@@ -429,6 +497,94 @@
     $("prevCard").hidden = true; $("prevCard").removeAttribute("src");
     $("dropCard").classList.remove("filled"); $("fileCard").value = "";
     clearResult(); $("resetCard").hidden = true; update();
+  });
+
+  // ------------------------------------------------------------------ full check
+  const STATUS = { pass: ["✓ Pass", "b-ok"], note: ["Note", "b-grey"], review: ["Look", "b-warn"], retake: ["Retake", "b-bad"] };
+
+  function lines(table, list) {
+    $(table).innerHTML = "";
+    (list || []).forEach(l => {
+      const tr = document.createElement("tr");
+      cell(tr, l.text); tr.firstChild.dir = "auto"; cell(tr, Math.round(l.confidence * 100) + "% sure");
+      $(table).appendChild(tr);
+    });
+  }
+
+  function showFull(d) {
+    $("fullResult").className = "result show id";
+    $("fullBanner").className = "banner " + d.summary;
+    $("fullVerdict").textContent = d.summary_text;
+
+    $("fullChecks").innerHTML = "";
+    d.checks.forEach(c => {
+      const tr = document.createElement("tr"), [t, cls] = STATUS[c.status] || [c.status, "b-grey"];
+      cell(tr, badge(t, cls)); cell(tr, c.name); cell(tr, c.message);
+      $("fullChecks").appendChild(tr);
+    });
+
+    const id = d.id || {};
+    $("fullFactsWrap").hidden = !id.country;
+    $("fullFacts").innerHTML = "";
+    if (id.country) {
+      const rows = [["Country", id.country_name], ["ID number", (id.number || "–") + (id.number_source === "back" ? "  (from the back)" : "")]];
+      if (id.corrected_from) rows.push(["Read as", id.corrected_from + "  (one ٦/٩ fixed)"]);
+      const dec = id.decoded || {}, prt = id.printed || {}, cmp = id.compare || {};
+      Object.keys(dec).forEach(k => {
+        const printedKey = k === "birth_year" ? "birth_date" : k;
+        rows.push([k === "governorate" ? "Born in (from the number)" : `${FACT[k] || k} in the number`, nice(k, dec[k]) + (k in cmp ? `  ·  printed: ${nice(k, prt[printedKey])}` : "")]);
+      });
+      if (prt.name) rows.push(["Name (printed)", prt.name]);
+      if (prt.expiry_date) rows.push(["Expiry date (printed)", prt.expiry_date]);
+      rows.forEach(([k, v]) => { const tr = document.createElement("tr"), b = document.createElement("bdi"); b.textContent = v; cell(tr, k); cell(tr, b); $("fullFacts").appendChild(tr); });
+    }
+
+    const f = d.face || {};
+    $("fullFace").innerHTML = "";
+    [["Face result", f.reason || "–"],
+     ["Combined score", typeof f.score === "number" ? `${f.score.toFixed(2)} (same person from ${f.match_from}, review from ${f.review_from})` : "–"],
+     ["Time", `${((d.ms || {}).total / 1000).toFixed(1)} s on the server`]]
+      .forEach(([k, v]) => { const tr = document.createElement("tr"); cell(tr, k); cell(tr, v); $("fullFace").appendChild(tr); });
+    lines("fullTextFront", d.text_front);
+    $("fullBackText").hidden = !d.text_back; lines("fullTextBack", d.text_back);
+    $("resetFull").hidden = false;
+  }
+
+  function showFullError(msg) {
+    $("fullResult").className = "result show id";
+    $("fullBanner").className = "banner retake"; $("fullVerdict").textContent = "Something went wrong";
+    $("fullChecks").innerHTML = ""; const tr = document.createElement("tr"); cell(tr, msg); $("fullChecks").appendChild(tr);
+    $("fullFactsWrap").hidden = true;
+  }
+
+  async function runFull() {
+    $("runFull").disabled = true;
+    clearResult(); $("fullStatus").textContent = "Checking… (usually 10 to 40 seconds; the first run after a pause takes longer)";
+    try {
+      const form = new FormData();
+      form.append("selfie", await shrink(files.fSelfie), "selfie.jpg");
+      form.append("id_front", await shrink(files.fFront), "front.jpg");
+      if (files.fBack) form.append("id_back", await shrink(files.fBack), "back.jpg");
+      const res = await fetch("app/full-check", { method: "POST", body: form,
+                                                  headers: { "X-Tester-Code": localStorage.getItem("testerCode") || "" } });
+      if (res.status === 401) { $("codeBox").classList.add("show"); $("fullStatus").textContent = "Enter the access code, then press Run full check again."; return; }
+      const data = await res.json().catch(() => ({}));
+      $("fullStatus").textContent = "";
+      if (!res.ok) { showFullError(data.detail || `Server error (${res.status}). Try again in a minute.`); return; }
+      showFull(data);
+    } catch (e) {
+      $("fullStatus").textContent = "";
+      showFullError("Could not reach the server. It may be asleep or stopped: ask the person who shared the link.");
+    } finally { update(); }
+  }
+
+  $("runFull").addEventListener("click", runFull);
+  $("resetFull").addEventListener("click", () => {
+    ["fSelfie", "fFront", "fBack"].forEach(k => files[k] = null);
+    ["prevFSelfie", "prevFFront", "prevFBack"].forEach(id => { $(id).hidden = true; $(id).removeAttribute("src"); });
+    ["dropFSelfie", "dropFFront", "dropFBack"].forEach(id => $(id).classList.remove("filled"));
+    ["fileFSelfie", "fileFFront", "fileFBack"].forEach(id => $(id).value = "");
+    clearResult(); $("resetFull").hidden = true; update();
   });
 })();
 </script>

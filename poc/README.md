@@ -67,6 +67,26 @@ printed on the card, and the text read. **Advisory only:** nothing is accepted o
 **Endpoint:** `POST /v1/id/read` with form file `id_photo`, header `X-API-Key`. On the tester page: the
 **Read an ID card** tab (link ending in `/#id`).
 
+## Full check (selfie + ID card)
+
+Selfie + ID front (+ optional ID back) in one run: `api/app/full_check.py`. Out: one summary and every check.
+Advisory only: nobody is approved or rejected, nothing is stored.
+
+| Summary | When |
+|---|---|
+| **Everything matches** | every check passed (notes allowed) |
+| **A person should look** | the face isn't a clear match, front and back numbers differ, under 18, … |
+| **Retake a photo** | no face found, the card's country or ID number couldn't be read |
+
+Checks: **Face** (selfie vs the photo on the ID front), **Country**, **ID number** (check digit, ٦/٩ fix; the back's
+number is used if the front's can't be read), **Front and back** (same number on both sides, when the back is
+given), **Age 18+** (from the birth date inside the ID number; UAE numbers hold only the year), **Card details**
+(printed birth date/gender vs the number; the number counts, so a difference is only a note: the printed text was
+probably misread).
+
+**Endpoint:** `POST /v1/full-check` with form files `selfie`, `id_front`, optional `id_back`, header `X-API-Key`.
+On the tester page: the **Full check** tab (link ending in `/#full`).
+
 ## Run on GitHub Codespaces (free test server)
 
 Repo: `github.com/gehadepro/face-verify` → **Code → Codespaces → Create codespace on main**, then in the terminal:

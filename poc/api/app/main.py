@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from .audit import audit
 from .checks.face import FaceEngine
 from .checks.id_reader import IdReader
+from . import full_check
 from .checks.liveness import LivenessEngine
 from .checks.quality import encode_jpeg, load_upload
 from .config import Settings, get_settings
@@ -136,22 +137,36 @@ def tester_verify(
 # ---------------------------------------------------------------- ID card reading (advisory, nothing stored)
 
 
+def _need_reader(reader: IdReader) -> None:
+    if not reader.available:
+        why = reader.error or ("turned off (ID_READER=false)" if not reader.enabled
+                               else "PaddleOCR is not installed (pip install -r requirements-id.txt)")
+        raise HTTPException(503, f"ID reader not available: {why}")
+
+
+def _image(settings: Settings, name: str, f: UploadFile):
+    data = f.file.read(settings.max_upload_bytes + 1)
+    if len(data) > settings.max_upload_bytes:
+        raise HTTPException(413, f"{name}: file too large")
+    try:
+        return load_upload(data)
+    except ValueError as exc:
+        raise HTTPException(400, f"{name}: invalid image: {exc}") from exc
+
+
+def _tester_code_ok(request: Request, x_tester_code: str) -> None:
+    code = request.app.state.settings.tester_code
+    if code and not hmac.compare_digest(x_tester_code.encode(), code.encode()):
+        raise HTTPException(401, "Access code required")
+
+
 def _read_id_upload(request: Request, db: Session, actor_name: str, id_photo: UploadFile) -> dict:
     """Shared by the API endpoint and the tester page. The image stays in memory; the audit line holds only the
     country, the number's status, whether a ٦/٩ was corrected, and the time taken (no number, no text)."""
     st = request.app.state
     reader: IdReader = st.id_reader
-    if not reader.available:
-        why = reader.error or ("turned off (ID_READER=false)" if not reader.enabled
-                               else "PaddleOCR is not installed (pip install -r requirements-id.txt)")
-        raise HTTPException(503, f"ID reader not available: {why}")
-    data = id_photo.file.read(st.settings.max_upload_bytes + 1)
-    if len(data) > st.settings.max_upload_bytes:
-        raise HTTPException(413, "id_photo: file too large")
-    try:
-        img = load_upload(data)
-    except ValueError as exc:
-        raise HTTPException(400, f"id_photo: invalid image: {exc}") from exc
+    _need_reader(reader)
+    img = _image(st.settings, "id_photo", id_photo)
     try:
         r = reader.read(img)
     except RuntimeError as exc:
@@ -174,10 +189,55 @@ def id_read(request: Request, id_photo: UploadFile = File(...), db: Session = De
 def tester_read_id(request: Request, id_photo: UploadFile = File(...), x_tester_code: str = Header(default=""),
                    db: Session = Depends(get_db)):
     """Used by the tester page, with the same access code as the face check."""
-    code = request.app.state.settings.tester_code
-    if code and not hmac.compare_digest(x_tester_code.encode(), code.encode()):
-        raise HTTPException(401, "Access code required")
+    _tester_code_ok(request, x_tester_code)
     return _read_id_upload(request, db, "tester-page", id_photo)
+
+
+# ---------------------------------------------------------------- full check: selfie + ID front (+ back)
+
+
+def _full_check_upload(request: Request, db: Session, actor_name: str, selfie: UploadFile, id_front: UploadFile,
+                       id_back: UploadFile | None) -> dict:
+    """Face match + ID reading in one run (app/full_check.py). Advisory only, nothing stored; the audit line holds
+    the outcomes only (no number, no text, no images)."""
+    st = request.app.state
+    if not st.face.available:
+        raise HTTPException(503, "Face models are not loaded (run scripts/download_models.py)")
+    _need_reader(st.id_reader)
+    imgs = {"selfie": _image(st.settings, "selfie", selfie), "id_front": _image(st.settings, "id_front", id_front)}
+    if id_back is not None and id_back.filename:
+        imgs["id_back"] = _image(st.settings, "id_back", id_back)
+    t0 = time.perf_counter()
+    try:
+        r = full_check.run(st.face, st.id_reader, imgs["selfie"], imgs["id_front"], imgs.get("id_back"),
+                           min_age=st.settings.min_age)
+    except RuntimeError as exc:
+        raise HTTPException(503, f"ID reader not available: {exc}") from exc
+    r["ms"]["total"] = int((time.perf_counter() - t0) * 1000)
+    audit(db, actor_name, "full_check", summary=r["summary"], face=r["face"]["decision"], country=r["id"]["country"],
+          number_status=r["id"].get("number_status"), corrected=bool(r["id"].get("corrected_from")),
+          back="id_back" in imgs, checks={c["name"]: c["status"] for c in r["checks"]}, ms=r["ms"]["total"])
+    db.commit()
+    return r
+
+
+@router.post("/v1/full-check")
+def full_check_api(request: Request, selfie: UploadFile = File(...), id_front: UploadFile = File(...),
+                   id_back: UploadFile | None = File(None), db: Session = Depends(get_db),
+                   actor: Actor = Depends(authenticate)):
+    """Selfie + ID front (+ optional ID back) in: one summary (ok | review | retake) and every check (face, country,
+    ID number, front vs back, age, card details vs number). Advisory only: nobody is approved or rejected.
+    Nothing is stored."""
+    return _full_check_upload(request, db, actor.name, selfie, id_front, id_back)
+
+
+@router.post("/app/full-check", include_in_schema=False)
+def tester_full_check(request: Request, selfie: UploadFile = File(...), id_front: UploadFile = File(...),
+                      id_back: UploadFile | None = File(None), x_tester_code: str = Header(default=""),
+                      db: Session = Depends(get_db)):
+    """Used by the tester page's Full check tab, with the same access code."""
+    _tester_code_ok(request, x_tester_code)
+    return _full_check_upload(request, db, "tester-page", selfie, id_front, id_back)
 
 
 # ---------------------------------------------------------------- sessions
