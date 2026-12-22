@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One-command start for GitHub Codespaces (or any Linux machine):  bash start.sh
-#  - installs the Python packages and downloads the face models (only what is missing)
+#  - makes its own Python 3.12 environment (.venv) the first time, then installs the Python packages
+#    and downloads the face models (only what is missing)
 #  - creates .env with random keys the first time; later starts reuse them, so the keys stay the same
 #  - makes port 8000 public in Codespaces and prints the links to share
 #  - starts the API, with the tester page at /
@@ -14,6 +15,16 @@ if curl -s -m 3 "http://localhost:${PORT}/health" >/dev/null 2>&1; then
   [ -n "${CODESPACE_NAME:-}" ] && echo "Tester page: https://${CODESPACE_NAME}-${PORT}.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}/"
   exit 0
 fi
+
+# Own Python 3.12 environment (.venv, git-ignored), made once with uv: PaddleOCR has no packages for the newest
+# Python versions, and this way the server doesn't depend on which Python the Codespaces image ships.
+if [ ! -x .venv/bin/python ]; then
+  echo "== Creating the Python 3.12 environment (.venv), only the first time"
+  python3 -m pip install -q uv
+  python3 -m uv venv --seed -p 3.12 .venv
+fi
+export PATH="$PWD/.venv/bin:$PATH"
+echo "== Python: $(python --version)"
 
 echo "== Installing packages (fast when already installed)"
 pip install -q -r requirements.txt
