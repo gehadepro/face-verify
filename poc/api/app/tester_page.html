@@ -89,7 +89,7 @@
     <button class="tab" id="tabFull" type="button" role="tab">Full check</button>
   </div>
   <div class="notice">Test version. Use sample photos, or photos of people who agreed. Please don't use real customer documents.
-    Photos are checked and then discarded: nothing is saved.</div>
+    {{SAVE_NOTICE}}</div>
 
   <div class="code" id="codeBox">
     <strong>Access code</strong>
@@ -451,7 +451,7 @@
     if (d.rules_tested_on_real_cards === false) notes.push(`The rules for ${d.country_name} are written but were never tried on real cards.`);
     if (d.several) notes.push("More than one number passed the check; the first one is shown.");
     if (d.turned_degrees) notes.push(`The photo was read turned ${d.turned_degrees}°.`);
-    notes.push(`Read in ${(d.ms / 1000).toFixed(1)} s. Nothing was saved.`);
+    notes.push(`Read in ${(d.ms / 1000).toFixed(1)} s. {{SAVE_NOTE}}`);
     $("idNotes").innerHTML = "";
     notes.forEach(n => { const li = document.createElement("li"); li.textContent = n; $("idNotes").appendChild(li); });
 

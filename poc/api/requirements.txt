@@ -10,6 +10,6 @@ opencv-python-headless>=4.14,<5  # same major version as our benchmark (4.14), s
 pillow>=10.3
 hijridate>=2.3
 onnxruntime>=1.17
+httpx>=0.27  # SharePoint saving (and the tests)
 # tests
 pytest>=8
-httpx>=0.27

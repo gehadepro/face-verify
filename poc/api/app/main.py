@@ -9,8 +9,8 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
+from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -26,6 +26,7 @@ from .models import AuditLog, EvidenceFile, VerificationReview, VerificationSess
 from .pipeline import ALLOWED_EVIDENCE, load_fields, run_pipeline
 from .schemas import FieldsSubmit, ReviewSubmit, SessionCreate
 from .security import Actor, authenticate, require_reviewer
+from .sharepoint_save import SharePointSaver
 from .storage import FieldCipher, LocalEncryptedStorage
 
 router = APIRouter()
@@ -71,7 +72,8 @@ def _latest_checks(s: VerificationSession) -> list:
 def health(request: Request):
     st = request.app.state
     return {"status": "ok", "face_models": st.face.available, "face": st.face.status(),
-            "liveness_model": st.liveness.available, "id_reader": st.id_reader.status()}
+            "liveness_model": st.liveness.available, "id_reader": st.id_reader.status(),
+            "saves_photos": st.saver.enabled}
 
 
 # ---------------------------------------------------------------- simple face match
@@ -116,14 +118,47 @@ def face_verify(
 # ---------------------------------------------------------------- tester page (no API key in the browser)
 
 
+# What the page tells visitors about their photos, by whether SharePoint saving is on
+SAVE_NOTICE = {
+    False: "Photos are checked and then discarded: nothing is saved.",
+    True: "<strong>Photos you check here are saved</strong>, so the project team can look at them and recheck the results.",
+}
+SAVE_NOTE = {False: "Nothing was saved.", True: "The photo is saved for testing."}
+
+
 @router.get("/", include_in_schema=False)
-def tester_page():
-    return FileResponse(TESTER_PAGE, media_type="text/html", headers={"Cache-Control": "no-store"})
+def tester_page(request: Request):
+    saves = request.app.state.saver.enabled
+    html = TESTER_PAGE.read_text(encoding="utf-8").replace("{{SAVE_NOTICE}}", SAVE_NOTICE[saves]) \
+        .replace("{{SAVE_NOTE}}", SAVE_NOTE[saves])
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+
+def _save_photos(app: FastAPI, photos: dict[str, bytes], valid: bool, country: str | None) -> None:
+    """Background task: runs after the visitor has the answer. The audit line holds counts only."""
+    saved, failed = app.state.saver.save(photos, valid, country)
+    with app.state.SessionLocal() as db:
+        audit(db, "tester-page", "sharepoint_save", saved=saved, failed=failed)
+        db.commit()
+
+
+def _save_later(request: Request, tasks: BackgroundTasks, uploads: dict[str, UploadFile | None], valid: bool,
+                country: str | None = None) -> None:
+    """Testing only, and only if SharePoint saving is set up. Reads the photos now: the uploads are closed once the
+    answer is sent."""
+    if not request.app.state.saver.enabled:
+        return
+    photos = {}
+    for kind, f in uploads.items():
+        if f is not None and f.filename:
+            f.file.seek(0)
+            photos[kind] = f.file.read()
+    tasks.add_task(_save_photos, request.app, photos, valid, country)
 
 
 @router.post("/app/verify", include_in_schema=False)
 def tester_verify(
-    request: Request, id_photo: UploadFile = File(...), selfie: UploadFile = File(...),
+    request: Request, tasks: BackgroundTasks, id_photo: UploadFile = File(...), selfie: UploadFile = File(...),
     x_tester_code: str = Header(default=""), db: Session = Depends(get_db),
 ):
     """Used by the tester page: the server does the check itself, so the API key never reaches the browser.
@@ -131,7 +166,9 @@ def tester_verify(
     code = request.app.state.settings.tester_code
     if code and not hmac.compare_digest(x_tester_code.encode(), code.encode()):
         raise HTTPException(401, "Access code required")
-    return _verify_uploads(request, db, "tester-page", id_photo, selfie)
+    r = _verify_uploads(request, db, "tester-page", id_photo, selfie)
+    _save_later(request, tasks, {"selfie": selfie, "id_front": id_photo}, r["decision"] == "match")
+    return r
 
 
 # ---------------------------------------------------------------- ID card reading (advisory, nothing stored)
@@ -186,11 +223,14 @@ def id_read(request: Request, id_photo: UploadFile = File(...), db: Session = De
 
 
 @router.post("/app/read-id", include_in_schema=False)
-def tester_read_id(request: Request, id_photo: UploadFile = File(...), x_tester_code: str = Header(default=""),
-                   db: Session = Depends(get_db)):
+def tester_read_id(request: Request, tasks: BackgroundTasks, id_photo: UploadFile = File(...),
+                   x_tester_code: str = Header(default=""), db: Session = Depends(get_db)):
     """Used by the tester page, with the same access code as the face check."""
     _tester_code_ok(request, x_tester_code)
-    return _read_id_upload(request, db, "tester-page", id_photo)
+    r = _read_id_upload(request, db, "tester-page", id_photo)
+    valid = bool(r["country"]) and r["status"] in ("valid", "format_only")
+    _save_later(request, tasks, {"id_card": id_photo}, valid, r["country"])
+    return r
 
 
 # ---------------------------------------------------------------- full check: selfie + ID front (+ back)
@@ -232,12 +272,15 @@ def full_check_api(request: Request, selfie: UploadFile = File(...), id_front: U
 
 
 @router.post("/app/full-check", include_in_schema=False)
-def tester_full_check(request: Request, selfie: UploadFile = File(...), id_front: UploadFile = File(...),
-                      id_back: UploadFile | None = File(None), x_tester_code: str = Header(default=""),
-                      db: Session = Depends(get_db)):
+def tester_full_check(request: Request, tasks: BackgroundTasks, selfie: UploadFile = File(...),
+                      id_front: UploadFile = File(...), id_back: UploadFile | None = File(None),
+                      x_tester_code: str = Header(default=""), db: Session = Depends(get_db)):
     """Used by the tester page's Full check tab, with the same access code."""
     _tester_code_ok(request, x_tester_code)
-    return _full_check_upload(request, db, "tester-page", selfie, id_front, id_back)
+    r = _full_check_upload(request, db, "tester-page", selfie, id_front, id_back)
+    _save_later(request, tasks, {"selfie": selfie, "id_front": id_front, "id_back": id_back}, r["summary"] == "ok",
+                r["id"]["country"])
+    return r
 
 
 # ---------------------------------------------------------------- sessions
@@ -463,12 +506,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
         app.state.storage = LocalEncryptedStorage(settings.storage_dir, settings.evidence_key)
         app.state.cipher = FieldCipher(settings.evidence_key)
+        app.state.saver = SharePointSaver(settings)
         app.state.face = FaceEngine(settings.models_dir, settings.yunet_model, settings.sface_model,
                                     settings.scrfd_model, settings.auraface_model, settings.face_calibration)
         app.state.liveness = LivenessEngine(settings.models_dir, settings.liveness_model)
         app.state.id_reader = IdReader(settings.id_reader)
         app.state.id_reader.warm_up()
         yield
+        app.state.saver.close()
         engine.dispose()
 
     app = FastAPI(title="Identity Verification POC", version="0.1.0", lifespan=lifespan)

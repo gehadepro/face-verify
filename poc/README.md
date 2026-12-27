@@ -70,7 +70,7 @@ printed on the card, and the text read. **Advisory only:** nothing is accepted o
 ## Full check (selfie + ID card)
 
 Selfie + ID front (+ optional ID back) in one run: `api/app/full_check.py`. Out: one summary and every check.
-Advisory only: nobody is approved or rejected, nothing is stored.
+Advisory only: nobody is approved or rejected, nothing is stored (except on the tester page when SharePoint saving is on, see below).
 
 | Summary | When |
 |---|---|
@@ -109,6 +109,46 @@ If the port stays private: **Ports** tab → right-click 8000 → **Port Visibil
 tester-page link. Free personal accounts get about 60 hours a month on the 2-core machine; it stops after 30
 minutes idle by default (up to 4 hours: github.com/settings/codespaces → Default idle timeout). Sample or
 consenting photos only: the servers are outside Saudi Arabia.
+
+## Saving tester photos to SharePoint (testing only, off by default)
+
+When set up, every photo checked on the tester page is also saved to one SharePoint folder, so the results can be
+rechecked by eye. The page tells visitors so. The `/v1/...` API never saves anything. Code: `api/app/sharepoint_save.py`.
+
+File names: `2026-12-27_153200_EGY_a1b2c3_valid_id_front.jpg` = time (UTC), country (`XX` = unknown), a random code shared
+by the photos of one check, the result, and which photo. `valid` = Everything matches / Same person / ID number accepted;
+`invalid` = anything else. Hidden photo data (location, phone model) is removed. If SharePoint doesn't answer after 3
+retries the photo is dropped; the audit log (`sharepoint_save`) counts saved and failed photos. Photos that could not be checked at
+all (e.g. a server error) are not saved.
+
+**Setup, once** (steps 3 and 4 need a Global Administrator or Privileged Role Administrator; to see your role:
+entra.microsoft.com → Users → your account → Assigned roles):
+
+1. **Folder:** create `DocAndFace_ID_Tests` in the site's Documents. Before the first photo: folder → **Manage access** →
+   stop inheriting / remove everyone except the people who should see ID photos.
+2. **App:** entra.microsoft.com → **App registrations** → **New registration**, name `DocAndFace tester upload`, single tenant,
+   no redirect address. Note the **Application (client) ID** and **Directory (tenant) ID**.
+3. **Permission:** in the app → **API permissions** → Add → Microsoft Graph → **Application permissions** → `Sites.Selected` →
+   **Grant admin consent**. By itself this opens no site.
+4. **Allow that one site:** the admin opens Graph Explorer (developer.microsoft.com/graph/graph-explorer), signs in,
+   accepts `Sites.FullControl.All` under *Modify permissions*, and sends a **POST** to
+   `https://graph.microsoft.com/v1.0/sites/<SITE_ID>/permissions` with:
+
+   ```json
+   {"roles": ["write"], "grantedToIdentities": [{"application": {"id": "<CLIENT_ID>", "displayName": "DocAndFace tester upload"}}]}
+   ```
+
+   `<SITE_ID>` comes from **GET** `https://graph.microsoft.com/v1.0/sites/<company>.sharepoint.com:/sites/<site name>` (the `id`).
+   The app can then write anywhere in that site, not only in the folder; a separate site just for tests is stricter.
+5. **Secret:** in the app → **Certificates & secrets** → New client secret, 6 months. Copy its **Value** (shown once).
+6. **Codespace:** github.com/settings/codespaces → **Secrets** → add these with access to this repository, then stop and start
+   the codespace: `SP_TENANT_ID`, `SP_CLIENT_ID`, `SP_CLIENT_SECRET`, `SP_SITE_ID` (and `SP_FOLDER` only for another
+   folder name). Never put them in git, `.env` or a chat.
+
+Check: `/health` shows `"saves_photos": true` when all settings are present (it doesn't test them). Run one check with a
+sample photo and look in the folder. If nothing arrives: `grep SharePoint /tmp/face-server.log`; "sign-in" means a wrong
+ID or secret, "upload answered HTTP 403" means step 3 or 4 is missing, 404 a wrong site ID.
+To switch it off, delete one of the secrets and restart. When testing ends, delete the folder, the secret and the app.
 
 ## Run with Docker (recommended for our own machine)
 

@@ -34,6 +34,14 @@ class Settings(BaseSettings):
     # ID card reading (PaddleOCR, requirements-id.txt); false or not installed -> /app/read-id answers 503
     id_reader: bool = True
 
+    # Testing only: save the tester page's photos to a SharePoint folder (app/sharepoint_save.py, setup in README).
+    # Off while any of these is empty. Set them as Codespaces secrets, never in git.
+    sp_tenant_id: str = ""
+    sp_client_id: str = ""
+    sp_client_secret: str = ""
+    sp_site_id: str = ""
+    sp_folder: str = "DocAndFace_ID_Tests"  # in the site's Shared Documents
+
     # Quality thresholds (starting points, tune on real test captures)
     min_doc_short_side: int = 600
     min_selfie_short_side: int = 480

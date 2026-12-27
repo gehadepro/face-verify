@@ -77,6 +77,12 @@ echo " Tester page (share this):  ${BASE}/"
 echo " API docs:                  ${BASE}/docs"
 echo " $(grep '^API_KEY=' .env)      (for /v1/face/verify and /v1/id/read; not needed on the tester page)"
 grep -q '^TESTER_CODE=' .env && echo " Tester page access code:   $(grep '^TESTER_CODE=' .env | cut -d= -f2-)"
+python - <<'EOF' || true
+from app.config import Settings
+s = Settings()
+on = all((s.sp_tenant_id, s.sp_client_id, s.sp_client_secret, s.sp_site_id, s.sp_folder))
+print(" Save photos to SharePoint:", "ON (testing)" if on else "off (setup: poc/README.md)")
+EOF
 echo " Stop with Ctrl+C. Start again later with:  bash start.sh"
 echo " If the server crashes (for example out of memory) it restarts by itself."
 echo "======================================================================"
