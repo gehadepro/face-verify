@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -31,6 +31,14 @@ from .storage import FieldCipher, LocalEncryptedStorage
 
 router = APIRouter()
 TESTER_PAGE = Path(__file__).with_name("tester_page.html")
+STATIC = Path(__file__).with_name("static")
+STATIC_FILES = ("live_check.js", "my_checks.js")
+# Google MediaPipe, used by the page's live check in the visitor's browser (fetched by scripts/download_models.py)
+LIVE_VERSION = "1.5.0"
+LIVE_FILES = {
+    "vision_bundle.mjs": "text/javascript", "vision_wasm_internal.js": "text/javascript",
+    "vision_wasm_internal.wasm": "application/wasm", "face_landmarker.task": "application/octet-stream",
+}
 
 
 def get_db(request: Request):
@@ -120,18 +128,49 @@ def face_verify(
 
 # What the page tells visitors about their photos, by whether SharePoint saving is on
 SAVE_NOTICE = {
-    False: "Photos are checked and then discarded: nothing is saved.",
-    True: "<strong>Photos you check here are saved</strong>, so the project team can look at them and recheck the results.",
+    False: "Our server checks the photos and then discards them: nothing is saved there. Your own copy stays in this browser tab, "
+           "encrypted, until you close it (see My checks).",
+    True: "<strong>Photos you check here are saved</strong>, so the project team can look at them and recheck the results. "
+          "Your own copy stays in this browser tab until you close it (see My checks).",
 }
-SAVE_NOTE = {False: "Nothing was saved.", True: "The photo is saved for testing."}
+SAVE_NOTE = {False: "Our server saved nothing.", True: "The photo is saved for testing."}
 
 
 @router.get("/", include_in_schema=False)
 def tester_page(request: Request):
     saves = request.app.state.saver.enabled
     html = TESTER_PAGE.read_text(encoding="utf-8").replace("{{SAVE_NOTICE}}", SAVE_NOTICE[saves]) \
-        .replace("{{SAVE_NOTE}}", SAVE_NOTE[saves])
-    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+        .replace("{{SAVE_NOTE}}", SAVE_NOTE[saves]) \
+        .replace("{{LIVE_FILES}}", f"app/live/{LIVE_VERSION}/" if _live_ready(request) else "")
+    # The page may only connect to this server: this also blocks the usage statistics MediaPipe sends to Google
+    return HTMLResponse(html, headers={"Cache-Control": "no-store", "Content-Security-Policy": "connect-src 'self'"})
+
+
+def _live_dir(request: Request) -> Path:
+    return Path(request.app.state.settings.models_dir) / "mediapipe" / LIVE_VERSION
+
+
+def _live_ready(request: Request) -> bool:
+    return all((_live_dir(request) / f).is_file() for f in LIVE_FILES)
+
+
+@router.get("/app/static/{name}", include_in_schema=False)
+def static_file(name: str):
+    if name not in STATIC_FILES:
+        raise HTTPException(404, "Not found")
+    return FileResponse(STATIC / name, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/app/live/{version}/{name}", include_in_schema=False)
+def live_file(version: str, name: str, request: Request, accept_encoding: str = Header(default="")):
+    path = _live_dir(request) / name if version == LIVE_VERSION and name in LIVE_FILES else None
+    if path is None or not path.is_file():
+        raise HTTPException(404, "Not found")
+    headers = {"Cache-Control": "public, max-age=31536000, immutable", "Vary": "Accept-Encoding"}
+    packed = path.with_name(name + ".gz")      # 14 MB -> 4 MB for the largest file
+    if "gzip" in accept_encoding and packed.is_file():
+        path, headers["Content-Encoding"] = packed, "gzip"
+    return FileResponse(path, media_type=LIVE_FILES[name], headers=headers)
 
 
 def _save_photos(app: FastAPI, photos: dict[str, bytes], valid: bool, country: str | None) -> None:

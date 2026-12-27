@@ -1,4 +1,4 @@
-﻿# secrets and local data
+# secrets and local data
 .env
 *.db
 data/
@@ -10,5 +10,6 @@ __pycache__/
 .venv/
 # downloaded models
 *.onnx
+mediapipe/
 # local work log
 /FEATURES.md

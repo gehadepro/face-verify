@@ -38,7 +38,7 @@ curl -H "X-API-Key: $API_KEY" -F id_photo=@passport.jpg -F selfie=@selfie.jpg ht
 The full session flow uses the same engine (check `face_similarity`). OpenCV stays on 4.x (same as the
 benchmark); OpenCV 5 changes the networks' engine and could shift the scores.
 
-**Tester page** at `/`: two tabs. **Face check**: two upload boxes and a **Check** button, with the result as "Same person", "Not sure" or
+**Tester page** at `/`: tabs **Full check**, **Face check**, **Read an ID card** and **My checks**. **Face check**: two upload boxes and a **Check** button, with the result as "Same person", "Not sure" or
 "Different people". **Read an ID card**: see below. Colleagues need only the link: the server runs the check itself (`POST /app/verify`), so no
 API key or session ID is involved. Set `TESTER_CODE` in `.env` to make them enter a code once (the browser
 remembers it).
@@ -86,6 +86,28 @@ probably misread).
 
 **Endpoint:** `POST /v1/full-check` with form files `selfie`, `id_front`, optional `id_back`, header `X-API-Key`.
 On the tester page: the **Full check** tab (link ending in `/#full`).
+
+## Live check (head moves, tester page only)
+
+Full check tab → **Use camera (live check)**: look straight, then three moves in random order (turn left, turn right, blink), going back
+to the middle between them. The straight picture becomes the selfie. Uploading a selfie still works; the result then says the live check
+was not done. The result gets a **Live check** row: pass, or "A person should look" if the face seems flat.
+
+- It runs **in the visitor's browser** with Google's MediaPipe (free, Apache-2.0). Our server only hands out the files, and the
+  camera video never leaves the device. Rules and limits: `api/app/static/live_check.js` (`LIMITS`, at the top).
+- `scripts/download_models.py` gets the files (~22 MB, pinned version, checksums). Without them the camera button is hidden.
+- MediaPipe tries to send usage statistics (no photos) to Google; the page's security header blocks that.
+- A turn counts when the nose moves far enough between the sides of the face **and** the face stays wide. A flat photo must be tilted so far
+  for the first that it fails the second. Measured on photos of real people: every 30° head turn passed, no simulated flat photo did, and about 1 in 500 simulated photos
+  of a curved print did, for a single picture (a check needs at least two turns).
+- **Not caught:** deepfakes, fake cameras, live video calls; a video replay may get through if its moves happen to fit. A skilled person can fake
+  the result, because it's made in their own browser. Fine for testing; look at it again before real users.
+
+## My checks (tester page)
+
+After each check, the visitor's photos and result are listed under **My checks**: open, delete one, delete all; at most 20. They're kept only in that
+browser tab, encrypted (AES-GCM; the key goes when the tab closes, and leftovers are deleted at the next visit). Nobody else sees them, and the
+server keeps nothing. Anyone using the open tab can see them. Code: `api/app/static/my_checks.js`.
 
 ## Run on GitHub Codespaces (free test server)
 
@@ -218,4 +240,4 @@ ui/                        Streamlit: New verification, Review queue, Report
 - Face thresholds come from public benchmark data (61 people, no Egyptian or Saudi data). Check them on our own
   labelled test sessions (Report page) before relying on them. Liveness scores are uncalibrated.
 - Valid checksums and MRZ check digits show consistency, **not** that a document is genuine.
-- One still selfie cannot prove liveness. The randomized video challenge is a later step.
+- One still selfie cannot prove liveness. The live check on the tester page makes photo tricks harder; it isn't proof either.

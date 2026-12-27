@@ -138,8 +138,8 @@ def test_api_never_saves(on):
 
 def test_page_says_whether_photos_are_saved(client, on):
     off_page, on_page = client.get("/").text, on[0].get("/").text
-    assert "nothing is saved" in off_page and "Nothing was saved" in off_page
-    assert "are saved" in on_page and "othing is saved" not in on_page and "othing was saved" not in on_page
+    assert "nothing is saved there" in off_page and "Our server saved nothing" in off_page
+    assert "are saved" in on_page and "othing is saved" not in on_page and "saved nothing" not in on_page
     assert "{{" not in off_page and "{{" not in on_page
     assert client.get("/health").json()["saves_photos"] is False
     assert on[0].get("/health").json()["saves_photos"] is True
