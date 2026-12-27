@@ -38,7 +38,7 @@ curl -H "X-API-Key: $API_KEY" -F id_photo=@passport.jpg -F selfie=@selfie.jpg ht
 The full session flow uses the same engine (check `face_similarity`). OpenCV stays on 4.x (same as the
 benchmark); OpenCV 5 changes the networks' engine and could shift the scores.
 
-**Tester page** at `/`: tabs **Full check**, **Face check**, **Read an ID card** and **My checks**. **Face check**: two upload boxes and a **Check** button, with the result as "Same person", "Not sure" or
+**Tester page** at `/`: tabs **Face check**, **Live face check**, **Read an ID card**, **Full check** and **My checks**. **Face check**: two upload boxes and a **Check** button, with the result as "Same person", "Not sure" or
 "Different people". **Read an ID card**: see below. Colleagues need only the link: the server runs the check itself (`POST /app/verify`), so no
 API key or session ID is involved. Set `TESTER_CODE` in `.env` to make them enter a code once (the browser
 remembers it).
@@ -102,6 +102,9 @@ was not done. The result gets a **Live check** row: pass, or "A person should lo
   of a curved print did, for a single picture (a check needs at least two turns).
 - **Not caught:** deepfakes, fake cameras, live video calls; a video replay may get through if its moves happen to fit. A skilled person can fake
   the result, because it's made in their own browser. Fine for testing; look at it again before real users.
+
+**Live face check** tab (link ending in `/#live`): the live check + a face photo cropped from the ID, for people who don't want to upload the
+whole card. Only faces are compared (`POST /app/verify`); nothing on the ID is read. No selfie upload there: the live check is required.
 
 ## My checks (tester page)
 

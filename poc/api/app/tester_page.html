@@ -76,6 +76,7 @@
   .banner { border-radius: 12px; padding: 14px 18px; margin-bottom: 14px; }
   .banner.ok { background: var(--ok-bg); } .banner.ok .verdict { color: var(--ok); }
   .banner.review { background: var(--warn-bg); } .banner.review .verdict { color: var(--warn); }
+  .banner.bad { background: var(--bad-bg); } .banner.bad .verdict { color: var(--bad); }
   .banner.retake { background: #eef0f3; } .banner.retake .verdict { color: var(--ink); }
   .checks td { vertical-align: top; padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); }
   .checks td:first-child { white-space: nowrap; } .checks td:nth-child(2) { font-weight: 600; white-space: nowrap; color: var(--ink); }
@@ -100,6 +101,7 @@
 <main>
   <div class="tabs" role="tablist">
     <button class="tab on" id="tabFace" type="button" role="tab">Face check</button>
+    <button class="tab" id="tabLive" type="button" role="tab">Live face check</button>
     <button class="tab" id="tabId" type="button" role="tab">Read an ID card</button>
     <button class="tab" id="tabFull" type="button" role="tab">Full check</button>
     <button class="tab" id="tabMine" type="button" role="tab" hidden>My checks <span id="mineCount"></span></button>
@@ -154,6 +156,46 @@
 
   <footer>Models: SFace + AuraFace combined (free, open licences). "Same person" means a stranger would reach this
     score about 1 time in 1,000. A person should make the final decision.</footer>
+  </div>
+
+  <div class="pane" id="paneLive" hidden>
+  <h1>Live face check</h1>
+  <p class="sub">Is the person in front of the camera real, and the same person as on the ID photo?</p>
+
+  <div class="grid">
+    <label class="drop" id="dropLPhoto">
+      <h2>1. Face photo from the ID</h2>
+      <div class="hint">Only the face photo is needed: crop it first, so no name or number is in it. Leave a little space around the head.</div>
+      <img id="prevLPhoto" alt="" hidden>
+      <input type="file" id="fileLPhoto" accept="image/*">
+    </label>
+    <div class="drop" id="dropLSelfie" style="cursor:default">
+      <h2>2. Live check</h2>
+      <div class="hint">Look straight, then follow three moves: left, right or blink.</div>
+      <img id="prevLSelfie" alt="" hidden>
+      <button class="ghost" id="liveBtn2" type="button" disabled>Use the camera</button>
+      <span class="status" id="liveNote2">The live check is not installed on this server.</span>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button class="primary" id="runLive" type="button" disabled>Check</button>
+    <button class="ghost" id="resetLive" type="button" hidden>Start again</button>
+    <span class="status" id="liveStatus"></span>
+  </div>
+
+  <section class="result id" id="liveResult" aria-live="polite">
+    <div class="banner" id="liveBanner"><p class="verdict" id="liveVerdict" style="margin:0"></p></div>
+    <table class="checks" id="liveChecks" style="width:100%"></table>
+    <details id="liveMore">
+      <summary>Details</summary>
+      <table id="liveDetails"></table>
+    </details>
+  </section>
+
+  <footer>The camera picture taken while you look straight is compared with the ID photo (SFace + AuraFace). Nothing on the ID is
+    read. The live check runs on your own device (Google MediaPipe); it can catch a printed photo, but not every trick.
+    A person should make the final decision.</footer>
   </div>
 
   <div class="pane" id="paneId" hidden>
@@ -271,7 +313,7 @@
 (() => {
   const LIVE_FILES = "{{LIVE_FILES}}";    // where MediaPipe is served; empty = not installed, camera button stays hidden
   const MAX_SIDE = 1600;            // larger photos are shrunk before upload (the server works at 1280 px)
-  const files = { id: null, selfie: null, card: null, fSelfie: null, fFront: null, fBack: null };
+  const files = { id: null, selfie: null, card: null, fSelfie: null, fFront: null, fBack: null, lPhoto: null, lSelfie: null };
   const $ = id => document.getElementById(id);
 
   const takers = {};                // kind -> function that puts a photo in that box
@@ -279,6 +321,12 @@
   function setLive(result) {
     live = result;
     $("liveNote").textContent = !result ? "" : result.status === "pass" ? "Live check done" : "Live check done: may be a flat photo";
+  }
+
+  let liveL = null;                 // the same for the Live face check tab
+  function setLiveL(result) {
+    liveL = result;
+    $("liveNote2").textContent = !result ? "" : result.status === "pass" ? "Live check done" : "Live check done: may be a flat photo";
   }
 
   function setup(kind, dropId, inputId, prevId) {
@@ -305,18 +353,25 @@
   setup("fSelfie", "dropFSelfie", "fileFSelfie", "prevFSelfie");
   setup("fFront", "dropFFront", "fileFFront", "prevFFront");
   setup("fBack", "dropFBack", "fileFBack", "prevFBack");
+  setup("lPhoto", "dropLPhoto", "fileLPhoto", "prevLPhoto");
+  takers.lSelfie = file => {        // from the camera only: this tab has no selfie upload
+    files.lSelfie = file; $("prevLSelfie").src = URL.createObjectURL(file); $("prevLSelfie").hidden = false;
+    $("dropLSelfie").classList.add("filled"); clearResult(); update();
+  };
 
   function update() {
     $("check").disabled = !(files.id && files.selfie); $("read").disabled = !files.card;
     $("runFull").disabled = !(files.fSelfie && files.fFront);
+    $("runLive").disabled = !(files.lPhoto && files.lSelfie && liveL);
   }
   function clearResult() {
     $("result").className = "result"; $("status").textContent = "";
     $("idResult").className = "result id"; $("idStatus").textContent = "";
     $("fullResult").className = "result id"; $("fullStatus").textContent = "";
+    $("liveResult").className = "result id"; $("liveStatus").textContent = "";
   }
 
-  const TABS = { face: ["tabFace", "paneFace", ""], id: ["tabId", "paneId", "#id"], full: ["tabFull", "paneFull", "#full"], mine: ["tabMine", "paneMine", ""] };
+  const TABS = { face: ["tabFace", "paneFace", ""], live: ["tabLive", "paneLive", "#live"], id: ["tabId", "paneId", "#id"], full: ["tabFull", "paneFull", "#full"], mine: ["tabMine", "paneMine", ""] };
   function showTab(which) {
     for (const [k, [tab, pane]] of Object.entries(TABS)) { $(pane).hidden = k !== which; $(tab).classList.toggle("on", k === which); }
     history.replaceState(null, "", TABS[which][2] || location.pathname);
@@ -324,6 +379,7 @@
   Object.entries(TABS).forEach(([k, [tab]]) => $(tab).addEventListener("click", () => showTab(k)));
   if (location.hash === "#id") showTab("id");
   if (location.hash === "#full") showTab("full");
+  if (location.hash === "#live") showTab("live");
 
   async function shrink(file) {
     try {
@@ -643,8 +699,71 @@
     clearResult(); $("resetFull").hidden = true; update();
   });
 
+  // ------------------------------------------------------------------ live face check: ID photo + live check, no ID reading
+  /** Face result from the server + live check from this browser -> one summary and two rows. */
+  function joinLive(d, l) {
+    const face = { match: ["pass", "Same person as on the ID photo."], review: ["review", "Not sure it's the same person: a person should compare."],
+                   no_match: ["review", "Probably different people."] }[d.decision] || ["retake", d.reason || "Try another photo."];
+    const [summary, text] = d.decision === "no_match" ? ["bad", "Different people"] : face[0] === "retake" ? ["retake", "Try another photo"]
+      : face[0] === "pass" && l.status === "pass" ? ["ok", "Real person, same as the ID photo"] : ["review", "A person should look"];
+    return { ...d, live: l, summary, summary_text: text, checks: [withLive({ checks: [] }, l).checks[0], { name: "Face", status: face[0], message: face[1] }] };
+  }
+  function tableRows(id, rows) {
+    $(id).innerHTML = "";
+    rows.forEach(cells => { const tr = document.createElement("tr"); cells.forEach(c => cell(tr, c)); $(id).appendChild(tr); });
+  }
+  function showLive(d) {
+    $("liveResult").className = "result show id"; $("liveMore").hidden = false; $("resetLive").hidden = false;
+    $("liveBanner").className = "banner " + d.summary; $("liveVerdict").textContent = d.summary_text;
+    tableRows("liveChecks", d.checks.map(c => [d.decision === "no_match" && c.name === "Face" ? badge("✗ No match", "b-bad") : badge(...STATUS[c.status]), c.name, c.message]));
+    tableRows("liveDetails", [
+      ["Combined score", typeof d.score === "number" ? `${d.score.toFixed(2)} (same person from ${d.match_from.toFixed(2)}, review from ${d.review_from.toFixed(2)})` : "–"],
+      ["Live check", `depth ${d.live.depth} (flat below ${d.live.depthFrom}), try ${d.live.tries}`],
+      ["Time on the server", d.ms != null ? (d.ms / 1000).toFixed(1) + " s" : "–"]]);
+  }
+  function showLiveError(msg) {
+    $("liveResult").className = "result show id"; $("liveMore").hidden = true;
+    $("liveBanner").className = "banner retake"; $("liveVerdict").textContent = "Something went wrong"; tableRows("liveChecks", [[msg]]);
+  }
+  async function runLive() {
+    $("runLive").disabled = true;
+    clearResult(); $("liveStatus").textContent = "Checking… (the first check after a pause can take up to a minute)";
+    try {
+      const form = new FormData(), used = liveL, photos = { lPhoto: await shrink(files.lPhoto), lSelfie: await shrink(files.lSelfie) };
+      form.append("id_photo", photos.lPhoto, "id.jpg"); form.append("selfie", photos.lSelfie, "selfie.jpg");
+      const res = await fetch("app/verify", { method: "POST", body: form, headers: { "X-Tester-Code": localStorage.getItem("testerCode") || "" } });
+      if (res.status === 401) { $("codeBox").classList.add("show"); $("liveStatus").textContent = "Enter the access code, then press Check again."; return; }
+      const data = await res.json().catch(() => ({}));
+      $("liveStatus").textContent = "";
+      if (!res.ok) { showLiveError(data.detail || `Server error (${res.status}). Try again in a minute.`); return; }
+      const shown = joinLive(data, used);
+      showLive(shown);
+      remember("live", photos, shown, used);
+    } catch (e) {
+      $("liveStatus").textContent = "";
+      showLiveError("Could not reach the server. It may be asleep or stopped: ask the person who shared the link.");
+    } finally { update(); }
+  }
+  $("runLive").addEventListener("click", runLive);
+  $("resetLive").addEventListener("click", () => {
+    files.lPhoto = files.lSelfie = null; setLiveL(null); $("fileLPhoto").value = "";
+    ["prevLPhoto", "prevLSelfie"].forEach(id => { $(id).hidden = true; $(id).removeAttribute("src"); });
+    ["dropLPhoto", "dropLSelfie"].forEach(id => $(id).classList.remove("filled"));
+    clearResult(); $("resetLive").hidden = true; update();
+  });
+
   // ------------------------------------------------------------------ live check (on this device)
   if (LIVE_FILES) {
+    $("liveBtn2").disabled = false; $("liveNote2").textContent = "";
+    $("liveBtn2").addEventListener("click", async () => {
+      $("liveBtn2").disabled = true;
+      try {
+        const { runLiveCheck } = await import("./app/static/live_check.js");
+        const r = await runLiveCheck(new URL(LIVE_FILES, location.href).href, "");
+        if (r) { setLiveL(r.live); takers.lSelfie(r.selfie); }
+      } catch { $("liveNote2").textContent = "The live check could not be loaded. Refresh the page and try again."; }
+      finally { $("liveBtn2").disabled = false; }
+    });
     $("liveBtn").hidden = false;
     $("liveBtn").addEventListener("click", async () => {
       $("liveBtn").disabled = true;
@@ -661,9 +780,9 @@
   let mine = null;
   const mineReady = import("./app/static/my_checks.js").then(async m => { mine = await m.MyChecks.open(); mine.toBlob = m.dataUrlToBlob; await drawMine(); })
     .catch(() => { mine = null; });     // e.g. private windows that block storage: the page works without the list
-  const KIND = { face: "Face check", id: "ID card", full: "Full check" };
+  const KIND = { face: "Face check", live: "Live face check", id: "ID card", full: "Full check" };
   function titleOf(kind, d) {
-    if (kind === "full") return [d.summary_text, { ok: "ok", review: "warn", retake: "grey" }[d.summary]];
+    if (kind === "full" || kind === "live") return [d.summary_text, { ok: "ok", review: "warn", retake: "grey", bad: "bad" }[d.summary]];
     if (kind === "face") return [(TEXT[d.decision] || ["Done"])[0], { match: "ok", review: "warn", no_match: "bad" }[d.decision] || "grey"];
     return [d.country ? `${d.country_name}: ${(NUMBER[d.status] || ["–"])[0]}` : "Country not recognised", d.country ? NUMBER[d.status]?.[1].slice(2) : "grey"];
   }
@@ -692,11 +811,12 @@
   async function openMine(id) {
     const c = await mine.get(id);
     if (!c) return;
-    $({ face: "reset", id: "resetCard", full: "resetFull" }[c.kind]).click();      // empties the boxes first
+    $({ face: "reset", live: "resetLive", id: "resetCard", full: "resetFull" }[c.kind]).click();      // empties the boxes first
     Object.entries(c.photos).forEach(([k, url]) => takers[k](new File([mine.toBlob(url)], k + ".jpg", { type: url.slice(5, url.indexOf(";")) })));
     if (c.kind === "full") setLive(c.live);
+    if (c.kind === "live") { setLiveL(c.live); update(); }
     showTab(c.kind);
-    ({ face: show, id: showId, full: showFull })[c.kind](c.result);
+    ({ face: show, live: showLive, id: showId, full: showFull })[c.kind](c.result);
   }
   $("mineClear").addEventListener("click", async () => { await mine.clear(); await drawMine(); });
 })();

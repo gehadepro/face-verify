@@ -202,8 +202,8 @@ function getLandmarker(base) {
 }
 
 const CAMERA_ERRORS = {
-  NotAllowedError: "The camera is blocked. Allow it for this page in your browser's settings, or upload a selfie instead.",
-  NotFoundError: "No camera was found. Upload a selfie instead.",
+  NotAllowedError: "The camera is blocked. Allow it for this page in your browser's settings.",
+  NotFoundError: "No camera was found.",
   NotReadableError: "The camera is being used by another app. Close it and try again.",
 };
 const ARROWS = { left: "←", right: "→", blink: "👁" };   // the preview is a mirror, so left is on the left
@@ -219,8 +219,8 @@ function blinkOf(shapes) {
   return Math.min(v("eyeBlinkLeft"), v("eyeBlinkRight"));
 }
 
-/** Opens the camera window. Resolves to {selfie: File, live: result}, or null if cancelled. */
-export function runLiveCheck(base) {
+/** Opens the camera window. instead: added to error messages. Resolves to {selfie: File, live: result}, or null if cancelled. */
+export function runLiveCheck(base, instead = "You can also upload a selfie.") {
   const dialog = document.createElement("dialog");
   dialog.className = "lc"; dialog.innerHTML = HTML;
   document.body.appendChild(dialog);
@@ -233,19 +233,19 @@ export function runLiveCheck(base) {
     dialog.addEventListener("cancel", e => { e.preventDefault(); finish(null); });
     $(".lc-cancel").addEventListener("click", () => finish(null));
     $(".lc-again").addEventListener("click", () => start());
-    const problem = msg => { stop(); $(".lc-say").textContent = "The live check stopped"; $(".lc-hint").textContent = msg; $(".lc-arrow").textContent = ""; $(".lc-again").hidden = false; };
+    const problem = msg => { stop(); $(".lc-say").textContent = "The live check stopped"; $(".lc-hint").textContent = `${msg} ${instead}`; $(".lc-arrow").textContent = ""; $(".lc-again").hidden = false; };
 
     async function start() {
       $(".lc-again").hidden = true; $(".lc-say").textContent = "Starting the camera…"; $(".lc-hint").textContent = "The first time can take up to a minute.";
-      if (!navigator.mediaDevices?.getUserMedia) return problem("This browser can't open the camera here. Upload a selfie instead.");
+      if (!navigator.mediaDevices?.getUserMedia) return problem("This browser can't open the camera here.");
       let landmarker;
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } });
         if (closed) return stop();
         video.srcObject = stream; await video.play();
-      } catch (e) { return closed ? undefined : problem(CAMERA_ERRORS[e.name] || "The camera could not be started. Upload a selfie instead."); }
+      } catch (e) { return closed ? undefined : problem(CAMERA_ERRORS[e.name] || "The camera could not be started."); }
       try { landmarker = await getLandmarker(base); }
-      catch { return closed ? undefined : problem("The face tracker could not be loaded on this device. Upload a selfie instead."); }
+      catch { return closed ? undefined : problem("The face tracker could not be loaded on this device."); }
       if (!closed) follow(landmarker);
     }
 
@@ -269,7 +269,7 @@ export function runLiveCheck(base) {
         }
         let out;
         try { out = landmarker.detectForVideo(video, now); }
-        catch { landmarkerPromise = null; return problem("The face tracker stopped working on this device. Try again, or upload a selfie."); }
+        catch { landmarkerPromise = null; return problem("The face tracker stopped working on this device. Try again."); }
         const faces = out.faceLandmarks.map((l, i) => measure(toPoints(l, w, h), blinkOf(out.faceBlendshapes[i])));
         const s = session.step(faces, now, Math.min(w, h), light);
         dialog.dataset.turn = faces[0]?.turn.toFixed(3) ?? "";      // for tuning, seen in the browser's inspector
@@ -280,7 +280,7 @@ export function runLiveCheck(base) {
           selfie.width = Math.round(w * k); selfie.height = Math.round(h * k);
           selfie.getContext("2d").drawImage(video, 0, 0, selfie.width, selfie.height);
         }
-        if (s.phase === "failed") return problem("It didn't work after several tries. Try again in better light, or upload a selfie.");
+        if (s.phase === "failed") return problem("It didn't work after several tries. Try again in better light.");
         if (s.restarted) noteUntil = now + 2500;
         $(".lc-say").textContent = s.phase === "move" ? MOVE_NAMES[s.move] : s.phase === "done" ? "Done" : "Look straight at the camera";
         $(".lc-hint").textContent = now < noteUntil ? session.why : s.hint;
