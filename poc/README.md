@@ -124,7 +124,7 @@ all (e.g. a server error) are not saved.
 **Setup, once** (steps 3 and 4 need a Global Administrator or Privileged Role Administrator; to see your role:
 entra.microsoft.com → Users → your account → Assigned roles):
 
-1. **Folder:** create `DocAndFace_ID_Tests` in the site's Documents. Before the first photo: folder → **Manage access** →
+1. **Folder:** create `Doc - Face Verification Test` in the site's Documents. Before the first photo: folder → **Manage access** →
    stop inheriting / remove everyone except the people who should see ID photos.
 2. **App:** entra.microsoft.com → **App registrations** → **New registration**, name `DocAndFace tester upload`, single tenant,
    no redirect address. Note the **Application (client) ID** and **Directory (tenant) ID**.

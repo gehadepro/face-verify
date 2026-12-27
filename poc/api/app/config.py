@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     sp_client_id: str = ""
     sp_client_secret: str = ""
     sp_site_id: str = ""
-    sp_folder: str = "DocAndFace_ID_Tests"  # in the site's Shared Documents
+    sp_folder: str = "Doc - Face Verification Test"  # in the site's Shared Documents
 
     # Quality thresholds (starting points, tune on real test captures)
     min_doc_short_side: int = 600
