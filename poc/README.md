@@ -103,7 +103,7 @@ was not done. The result gets a **Live check** row: pass, or "A person should lo
 - **Not caught:** deepfakes, fake cameras, live video calls; a video replay may get through if its moves happen to fit. A skilled person can fake
   the result, because it's made in their own browser. Fine for testing; look at it again before real users.
 
-**Live face check** tab (link ending in `/#live`): the live check + a face photo cropped from the ID, for people who don't want to upload the
+**Live face check** tab (opens first; link ending in `/#live`): the live check + a face photo cropped from the ID, for people who don't want to upload the
 whole card. Only faces are compared (`POST /app/verify`); nothing on the ID is read. No selfie upload there: the live check is required.
 
 ## My checks (tester page)

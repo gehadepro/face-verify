@@ -3,111 +3,133 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Identity check: tester page</title>
+<title>Identity check (test version)</title>
 <style>
   :root {
-    --bg: #f6f7f9; --card: #fff; --ink: #1d2330; --muted: #5f6b7a; --line: #dfe3e8;
-    --accent: #1f6feb; --ok: #1a7f4b; --ok-bg: #e6f4ec; --warn: #9a6200; --warn-bg: #fdf3e1;
-    --bad: #b42318; --bad-bg: #fdecea; --info-bg: #eef3fb;
+    color-scheme: light;
+    --bg: #f2f5f5; --card: #fff; --ink: #14232b; --muted: #55666f; --line: #d9e1e2; --soft: #eaf0f0;
+    --accent: #0b5a69; --accent-dark: #08434f; --tint: #e3f0f1;
+    --ok: #17703f; --ok-bg: #e2f3e8; --warn: #8a5600; --warn-bg: #fcf0d9; --bad: #ab2a1f; --bad-bg: #fbe7e4;
+    --r-l: 18px; --r-m: 12px;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
-  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 48px; }
-  h1 { font-size: 28px; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 20px; }
-  .notice { background: var(--info-bg); border-radius: 10px; padding: 10px 14px; font-size: 14px; margin-bottom: 24px; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  @media (max-width: 620px) { .grid { grid-template-columns: 1fr; } }
-  .drop { background: var(--card); border: 2px dashed var(--line); border-radius: 14px; min-height: 260px;
-          display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
-          padding: 16px; cursor: pointer; position: relative; transition: border-color .15s, background .15s; }
-  .drop:hover, .drop.over { border-color: var(--accent); background: #f8fbff; }
-  .drop.filled { border-style: solid; }
-  .drop h2 { font-size: 17px; margin: 0 0 4px; }
-  .drop .hint { color: var(--muted); font-size: 14px; }
-  .drop img { max-width: 100%; max-height: 220px; border-radius: 8px; margin-top: 10px; object-fit: contain; }
-  .drop input { display: none; }
-  .actions { display: flex; gap: 12px; align-items: center; margin: 20px 0; flex-wrap: wrap; }
-  button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 12px 28px; cursor: pointer; }
-  .primary { background: var(--accent); color: #fff; }
-  .primary:disabled { background: #a9c2ea; cursor: not-allowed; }
-  .ghost { background: transparent; color: var(--accent); padding: 12px 8px; }
-  .status { color: var(--muted); font-size: 14px; }
-  .result { border-radius: 14px; padding: 20px 22px; margin-top: 8px; display: none; }
-  .result.show { display: block; }
-  .result.match { background: var(--ok-bg); } .result.match .verdict { color: var(--ok); }
-  .result.review { background: var(--warn-bg); } .result.review .verdict { color: var(--warn); }
-  .result.no_match { background: var(--bad-bg); } .result.no_match .verdict { color: var(--bad); }
-  .result.retry, .result.error { background: #eef0f3; } .result.retry .verdict, .result.error .verdict { color: var(--ink); }
-  .verdict { font-size: 26px; font-weight: 700; margin: 0 0 4px; }
+  .top { background: var(--accent-dark); color: #fff; }
+  .top > div { max-width: 920px; margin: 0 auto; padding: 16px 20px; display: flex; align-items: center; gap: 12px; }
+  .top svg { width: 30px; height: 30px; flex: none; } .top strong { font-size: 18px; letter-spacing: -.01em; }
+  .pill { margin-left: auto; font-size: 13px; font-weight: 600; border: 1px solid rgba(255, 255, 255, .45); border-radius: 99px; padding: 3px 12px; white-space: nowrap; }
+  main { max-width: 920px; margin: 0 auto; padding: 0 20px 56px; }
+  .tabs { display: flex; gap: 4px; margin: 0 0 28px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: none; background: none; border-radius: 0; padding: 16px 12px 13px; color: var(--muted); border-bottom: 3px solid transparent; font-size: 15px; white-space: nowrap; }
+  .tab:hover { color: var(--ink); } .tab.on { color: var(--accent); border-bottom-color: var(--accent); }
+  h1 { font-size: clamp(26px, 5vw, 34px); line-height: 1.15; letter-spacing: -.02em; margin: 0 0 8px; text-wrap: balance; }
+  h3 { font-size: 16px; margin: 22px 0 2px; }
+  .sub { color: var(--muted); margin: 0 0 24px; font-size: 17px; max-width: 62ch; text-wrap: pretty; }
+  .grid, .grid3 { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; } .grid3 { grid-template-columns: 1fr 1fr 1fr; }
+  .cell { display: flex; flex-direction: column; } .cell .drop { flex: 1; }
+  .drop { background: var(--card); border: 1.5px dashed #b4c4c7; border-radius: var(--r-l); min-height: 290px; padding: 20px; position: relative;
+          display: flex; flex-direction: column; align-items: center; text-align: center; transition: border-color .15s, background .15s; }
+  label.drop { cursor: pointer; }
+  label.drop:hover, .drop.over { border-color: var(--accent); background: #f8fcfc; }
+  .drop.filled { border: 1.5px solid var(--accent); }
+  .drop h2 { font-size: 17px; margin: 0 0 6px; display: flex; align-items: center; justify-content: center; gap: 9px; flex-wrap: wrap; }
+  .step { width: 26px; height: 26px; border-radius: 50%; background: var(--tint); color: var(--accent); font-size: 14px; display: inline-grid; place-items: center; flex: none; }
+  .filled .step { background: var(--accent); color: #fff; }
+  .drop .hint { color: var(--muted); font-size: 14px; max-width: 38ch; text-wrap: pretty; }
+  .drop .icon { width: 68px; height: 68px; margin: auto; color: #8fa8ad; } .drop.filled .icon, .drop.filled .hint { display: none; }
+  .pick { color: var(--accent); font-weight: 600; font-size: 15px; padding: 9px 0; }
+  .drop img { max-width: 100%; max-height: 220px; border-radius: 10px; margin: auto; object-fit: contain; }
+  .drop.filled img { margin-top: 8px; }
+  .drop input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+  .drop:has(input:focus-visible), button:focus-visible, summary:focus-visible, .code input:focus-visible { outline: 3px solid #5fb3c2; outline-offset: 2px; }
+  .grid3 .drop { min-height: 260px; padding: 18px 14px; } .grid3 .drop img { max-height: 160px; }
+  .one { max-width: 520px; } .opt { font-weight: 400; color: var(--muted); font-size: 14px; }
+  .actions { display: flex; gap: 8px 14px; align-items: center; margin: 22px 0; flex-wrap: wrap; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: var(--r-m); padding: 13px 30px; cursor: pointer; transition: background .15s; }
+  .primary { background: var(--accent); color: #fff; } .primary:hover { background: var(--accent-dark); }
+  .primary:disabled { background: #d3dddf; color: #5b6b72; cursor: not-allowed; }
+  .ghost { background: transparent; color: var(--accent); padding: 10px 12px; } .ghost:hover { background: var(--tint); } .ghost:disabled { color: var(--muted); cursor: default; background: none; }
+  .cam { background: var(--tint); padding: 11px 20px; } .cam:hover { background: #d2e7e9; } .drop .cam { margin-top: 12px; } .cell .cam { margin-top: 10px; }
+  .status { color: var(--muted); font-size: 14px; } .drop > .status, .cell > .status { margin-top: 6px; }
+  .result { border-radius: var(--r-l); padding: 22px 24px; display: none; } .result.show { display: block; }
+  .result.id { background: var(--card); border: 1px solid var(--line); }
+  .result.match, .banner.ok { background: var(--ok-bg); } .result.match .verdict, .banner.ok .verdict { color: var(--ok); }
+  .result.review, .banner.review { background: var(--warn-bg); } .result.review .verdict, .banner.review .verdict { color: var(--warn); }
+  .result.no_match, .banner.bad { background: var(--bad-bg); } .result.no_match .verdict, .banner.bad .verdict { color: var(--bad); }
+  .result.retry, .result.error, .banner.retake { background: var(--soft); }
+  .banner { border-radius: var(--r-m); padding: 18px 20px; margin-bottom: 12px; }
+  .verdict { font-size: clamp(21px, 4vw, 26px); line-height: 1.25; letter-spacing: -.01em; font-weight: 700; margin: 0 0 4px; }
+  .banner .verdict, .result:not(.id) .verdict { display: flex; align-items: center; gap: 12px; }
+  .banner .verdict::before, .result:not(.id) .verdict::before { content: "↻" / ""; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--muted); color: #fff; display: grid; place-items: center; font-size: 19px; line-height: 1; }
+  .banner.ok .verdict::before, .result.match .verdict::before { content: "✓" / ""; background: var(--ok); }
+  .banner.review .verdict::before, .result.review .verdict::before { content: "?" / ""; background: var(--warn); }
+  .banner.bad .verdict::before, .result.no_match .verdict::before { content: "✕" / ""; background: var(--bad); }
   .reason { margin: 0 0 14px; }
-  .scale { position: relative; height: 10px; border-radius: 5px; margin: 26px 0 8px;
-           background: linear-gradient(90deg, #f3b8b2 0 var(--r), #f6d68f var(--r) var(--m), #9fd5b5 var(--m) 100%); }
+  .scale { position: relative; height: 10px; border-radius: 5px; margin: 40px 0 8px;
+           background: linear-gradient(90deg, #eab0a9 0 var(--r), #efcd85 var(--r) var(--m), #8fcaa6 var(--m) 100%); }
   .marker { position: absolute; top: -7px; width: 4px; height: 24px; background: var(--ink); border-radius: 2px; transform: translateX(-2px); }
   .marker span { position: absolute; bottom: 28px; left: 50%; transform: translateX(-50%); font-size: 13px; font-weight: 600; white-space: nowrap; }
-  .scale-labels { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
-  details { margin-top: 14px; font-size: 14px; }
-  summary { cursor: pointer; color: var(--muted); }
-  table { border-collapse: collapse; margin-top: 8px; }
-  td { padding: 3px 16px 3px 0; vertical-align: top; }
-  td:first-child { color: var(--muted); }
-  .code { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 20px; display: none; }
-  .code.show { display: block; }
-  .code input { font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; margin-right: 8px; }
-  footer { margin-top: 36px; color: var(--muted); font-size: 13px; }
-  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 0 0 20px; }
-  .tab { background: none; border-radius: 10px 10px 0 0; padding: 10px 18px; color: var(--muted); border-bottom: 3px solid transparent; }
-  .tab.on { color: var(--ink); border-bottom-color: var(--accent); }
-  .pane[hidden] { display: none; }
-  .one { max-width: 520px; }
-  .result.id { background: var(--card); border: 1px solid var(--line); }
-  .badge { display: inline-block; font-size: 13px; font-weight: 600; border-radius: 6px; padding: 2px 9px; }
+  .scale-labels { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+  details { margin-top: 16px; font-size: 14px; } summary { cursor: pointer; color: var(--accent); font-weight: 600; width: fit-content; border-radius: 4px; }
+  table { border-collapse: collapse; margin-top: 8px; } td { padding: 4px 16px 4px 0; vertical-align: top; overflow-wrap: anywhere; } td:first-child { color: var(--muted); }
+  .checks td { padding: 12px 14px 12px 0; border-bottom: 1px solid var(--line); } .checks tr:last-child td { border-bottom: 0; }
+  .checks td:first-child { white-space: nowrap; width: 1%; } .checks td:nth-child(2) { font-weight: 600; color: var(--ink); width: 24%; overflow-wrap: normal; }
+  .badge { display: inline-block; font-size: 13px; font-weight: 600; border-radius: 99px; padding: 2px 11px; }
   .b-ok { background: var(--ok-bg); color: var(--ok); } .b-warn { background: var(--warn-bg); color: var(--warn); }
-  .b-bad { background: var(--bad-bg); color: var(--bad); } .b-grey { background: #eef0f3; color: var(--muted); }
+  .b-bad { background: var(--bad-bg); color: var(--bad); } .b-grey { background: var(--soft); color: var(--muted); }
   .facts { width: 100%; margin: 6px 0 4px; } .facts th { text-align: left; font-size: 13px; color: var(--muted); font-weight: 600; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--line); }
-  .facts td { padding: 6px 16px 6px 0; border-bottom: 1px solid var(--line); } .facts td:first-child { color: var(--ink); }
-  .num { font: 600 20px/1.3 ui-monospace, Consolas, monospace; letter-spacing: .5px; }
-  .notes { margin: 12px 0 0; padding-left: 18px; font-size: 14px; color: var(--muted); }
-  .lines td { padding: 2px 16px 2px 0; } .lines td:first-child { color: var(--ink); }
-  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
-  @media (max-width: 760px) { .grid3 { grid-template-columns: 1fr; } }
-  .grid3 .drop { min-height: 220px; } .grid3 .drop img { max-height: 170px; }
-  .opt { font-weight: 400; color: var(--muted); font-size: 14px; }
-  .banner { border-radius: 12px; padding: 14px 18px; margin-bottom: 14px; }
-  .banner.ok { background: var(--ok-bg); } .banner.ok .verdict { color: var(--ok); }
-  .banner.review { background: var(--warn-bg); } .banner.review .verdict { color: var(--warn); }
-  .banner.bad { background: var(--bad-bg); } .banner.bad .verdict { color: var(--bad); }
-  .banner.retake { background: #eef0f3; } .banner.retake .verdict { color: var(--ink); }
-  .checks td { vertical-align: top; padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); }
-  .checks td:first-child { white-space: nowrap; } .checks td:nth-child(2) { font-weight: 600; white-space: nowrap; color: var(--ink); }
-  .cell { display: flex; flex-direction: column; } .cell .drop { flex: 1; }
-  .cell .ghost { padding: 10px 8px; } .cell .ghost[hidden] { display: none; }
-  .tabs { flex-wrap: wrap; }
-  .lc { border: 0; border-radius: 16px; padding: 18px; width: min(460px, calc(100vw - 24px)); text-align: center; color: var(--ink); }
-  .lc::backdrop { background: rgba(15, 20, 30, .65); }
-  .lc-view { position: relative; background: #11151d; border-radius: 12px; overflow: hidden; aspect-ratio: 3 / 4; max-height: 56vh; margin: 0 auto; }
+  .facts td { padding: 8px 16px 8px 0; border-bottom: 1px solid var(--line); } .facts td:first-child, .lines td:first-child { color: var(--ink); } .lines td { padding: 2px 16px 2px 0; }
+  .num { font: 600 21px/1.4 ui-monospace, Consolas, monospace; letter-spacing: .5px; overflow-wrap: anywhere; }
+  .notes { margin: 14px 0 0; padding-left: 18px; font-size: 14px; color: var(--muted); }
+  .code { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-m); padding: 18px; margin-bottom: 20px; display: none; } .code.show { display: block; }
+  .code input { font: inherit; padding: 11px 12px; border: 1px solid #b4c4c7; border-radius: 8px; margin: 0 8px 8px 0; }
+  .notice { display: flex; gap: 12px; border-top: 1px solid var(--line); padding-top: 20px; margin-top: 40px; font-size: 14px; color: var(--muted); }
+  .notice svg { width: 22px; height: 22px; flex: none; color: var(--accent); } .notice strong { color: var(--ink); } .notice p { margin: 0; max-width: 78ch; }
+  .notice.first { border: 0; border-radius: var(--r-m); background: var(--warn-bg); color: var(--ink); padding: 14px 16px; margin: 0 0 24px; }
+  footer { margin-top: 26px; color: var(--muted); font-size: 14px; max-width: 78ch; } footer summary { color: var(--muted); } footer p { margin: 8px 0 0; }
+  .lc { border: 0; border-radius: 22px; padding: 18px; width: min(460px, calc(100vw - 20px)); max-height: calc(100dvh - 20px); text-align: center; color: var(--ink); }
+  .lc::backdrop { background: rgba(8, 28, 34, .78); }
+  .lc-view { position: relative; background: #0d1b20; border-radius: 16px; overflow: hidden; aspect-ratio: 3 / 4; max-height: 58vh; max-width: 100%; margin: 0 auto; }
   .lc-view video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
-  .lc-oval { position: absolute; inset: 12% 17%; border: 3px solid rgba(255, 255, 255, .85); border-radius: 50%; }
-  .lc-arrow { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 72px; line-height: 1; color: #fff; text-shadow: 0 2px 10px #000; }
-  .lc-arrow[data-move=left] { left: 14%; } .lc-arrow[data-move=right] { left: 86%; } .lc-arrow[data-move=blink] { top: 20%; }
-  .lc-say { font-size: 22px; font-weight: 700; margin: 12px 0 0; } .lc-hint { margin: 2px 0 0; min-height: 24px; color: var(--muted); }
-  .lc-dots { letter-spacing: 4px; color: var(--accent); min-height: 24px; } .lc-buttons { display: flex; gap: 10px; justify-content: center; }
-  .mine { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
-  .mine .thumbs { display: flex; gap: 6px; } .mine img { height: 64px; max-width: 100px; object-fit: cover; border-radius: 6px; background: #eef0f3; }
-  .mine .what { flex: 1; min-width: 170px; } .mine .ghost { padding: 6px 8px; }
+  .lc-oval { position: absolute; inset: 12% 17%; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 999px rgba(8, 28, 34, .45); }
+  .lc-arrow { position: absolute; top: 50%; left: 50%; width: 76px; height: 76px; border-radius: 50%; transform: translate(-50%, -50%); font-size: 44px; line-height: 1; display: grid; place-items: center; background: var(--accent); color: #fff; }
+  .lc-arrow:empty { display: none; }
+  .lc-arrow[data-move=left] { left: 15%; } .lc-arrow[data-move=right] { left: 85%; } .lc-arrow[data-move=blink] { top: 15%; }
+  .lc-say { font-size: 25px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; margin: 16px 0 0; } .lc-hint { margin: 4px 0 0; min-height: 24px; color: var(--muted); }
+  .lc-dots { letter-spacing: 6px; color: var(--accent); min-height: 26px; } .lc-buttons { display: flex; gap: 10px; justify-content: center; }
+  .mine { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-m); padding: 12px 14px; margin-bottom: 10px; display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; }
+  .mine .thumbs { display: flex; gap: 6px; } .mine img { height: 64px; max-width: 100px; object-fit: cover; border-radius: 8px; background: var(--soft); }
+  .mine .what { flex: 1; min-width: 170px; } .mine .status { margin-top: 4px; }
+  @media (max-width: 760px) { .grid3 { grid-template-columns: 1fr; } .grid3 .drop { min-height: 190px; } }
+  @media (max-width: 620px) {
+    .grid { grid-template-columns: 1fr; } .drop { min-height: 220px; } .drop .icon { width: 54px; height: 54px; margin: 14px auto; }
+    main { padding: 0 16px 40px; } .tabs { margin: 0 -16px 22px; padding: 0 8px; } .top > div { padding: 13px 16px; }
+    .actions .primary { width: 100%; } .result { padding: 16px; }
+    .checks tr { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); } .checks tr:last-child { border-bottom: 0; }
+    .checks td, .checks td:nth-child(2) { border: 0; padding: 0; width: auto; } .checks td:nth-child(3) { grid-column: 1 / -1; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="iCard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><circle cx="8" cy="10.8" r="1.9"/><path d="M4.9 16c.5-1.7 1.6-2.4 3.1-2.4s2.6.7 3.1 2.4M14 10h4.5M14 13.5h3"/></symbol>
+  <symbol id="iFace" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20.5c.8-4 3.6-6 7.5-6s6.700 2 7.500 6"/></symbol>
+  <symbol id="iLive" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V5.500A2.500 2.500 0 0 1 5.500 3H8M16 3h2.500A2.500 2.500 0 0 1 21 5.500V8M21 16v2.500a2.500 2.500 0 0 1-2.500 2.500H16M8 21H5.500A2.500 2.500 0 0 1 3 18.500V16"/><ellipse cx="12" cy="12" rx="4" ry="5.200"/><path d="M10.600 11h.01M13.400 11h.01M10.700 14.200c.8.600 1.800.600 2.600 0"/></symbol>
+  <symbol id="iBack" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.500" y="5" width="19" height="14" rx="2.500"/><path d="M2.500 9.500h19M6 14.500h7"/></symbol>
+  <symbol id="iLock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7.500 2.800v5.700c0 4.500-3 7.900-7.500 9.500-4.500-1.600-7.500-5-7.500-9.500V5.800z"/><path d="M9 12l2.200 2.200L15.200 10"/></symbol>
+</defs></svg>
+<header class="top"><div><svg aria-hidden="true"><use href="#iLive"/></svg><strong>Identity check</strong><span class="pill">Test version</span></div></header>
 <main>
   <div class="tabs" role="tablist">
-    <button class="tab on" id="tabFace" type="button" role="tab">Face check</button>
     <button class="tab" id="tabLive" type="button" role="tab">Live face check</button>
-    <button class="tab" id="tabId" type="button" role="tab">Read an ID card</button>
     <button class="tab" id="tabFull" type="button" role="tab">Full check</button>
+    <button class="tab" id="tabFace" type="button" role="tab">Face check</button>
+    <button class="tab" id="tabId" type="button" role="tab">Read an ID card</button>
     <button class="tab" id="tabMine" type="button" role="tab" hidden>My checks <span id="mineCount"></span></button>
   </div>
-  <div class="notice">Test version. Use sample photos, or photos of people who agreed. Please don't use real customer documents.
-    {{SAVE_NOTICE}}</div>
 
   <div class="code" id="codeBox">
     <strong>Access code</strong>
@@ -122,15 +144,19 @@
 
   <div class="grid">
     <label class="drop" id="dropId">
-      <h2>1. ID or passport photo</h2>
-      <div class="hint">Click to choose, or drop the image here</div>
+      <h2><span class="step">1</span> ID or passport photo</h2>
+      <div class="hint">The photo page or the front of the card.</div>
+      <svg class="icon" aria-hidden="true"><use href="#iCard"/></svg>
       <img id="prevId" alt="" hidden>
+      <span class="pick">Choose a photo</span>
       <input type="file" id="fileId" accept="image/*">
     </label>
     <label class="drop" id="dropSelfie">
-      <h2>2. Selfie</h2>
-      <div class="hint">Click to choose or take a photo, or drop the image here</div>
+      <h2><span class="step">2</span> Selfie</h2>
+      <div class="hint">One face, looking at the camera, in good light.</div>
+      <svg class="icon" aria-hidden="true"><use href="#iFace"/></svg>
       <img id="prevSelfie" alt="" hidden>
+      <span class="pick">Choose a photo</span>
       <input type="file" id="fileSelfie" accept="image/*" capture="user">
     </label>
   </div>
@@ -154,8 +180,9 @@
     </details>
   </section>
 
-  <footer>Models: SFace + AuraFace combined (free, open licences). "Same person" means a stranger would reach this
-    score about 1 time in 1,000. A person should make the final decision.</footer>
+  <footer><details><summary>How this check works</summary>
+    <p>Models: SFace + AuraFace combined (free, open licences). "Same person" means a stranger would reach this
+    score about 1 time in 1,000. A person should make the final decision.</p></details></footer>
   </div>
 
   <div class="pane" id="paneLive" hidden>
@@ -164,16 +191,19 @@
 
   <div class="grid">
     <label class="drop" id="dropLPhoto">
-      <h2>1. Face photo from the ID</h2>
-      <div class="hint">Only the face photo is needed: crop it first, so no name or number is in it. Leave a little space around the head.</div>
+      <h2><span class="step">1</span> Face photo from the ID</h2>
+      <div class="hint">Crop it to the face, so no name or number shows. Leave a little space around the head.</div>
+      <svg class="icon" aria-hidden="true"><use href="#iFace"/></svg>
       <img id="prevLPhoto" alt="" hidden>
+      <span class="pick">Choose a photo</span>
       <input type="file" id="fileLPhoto" accept="image/*">
     </label>
-    <div class="drop" id="dropLSelfie" style="cursor:default">
-      <h2>2. Live check</h2>
+    <div class="drop" id="dropLSelfie">
+      <h2><span class="step">2</span> Live check</h2>
       <div class="hint">Look straight, then follow three moves: left, right or blink.</div>
+      <svg class="icon" aria-hidden="true"><use href="#iLive"/></svg>
       <img id="prevLSelfie" alt="" hidden>
-      <button class="ghost" id="liveBtn2" type="button" disabled>Use the camera</button>
+      <button class="ghost cam" id="liveBtn2" type="button" disabled>Use the camera</button>
       <span class="status" id="liveNote2">The live check is not installed on this server.</span>
     </div>
   </div>
@@ -193,9 +223,10 @@
     </details>
   </section>
 
-  <footer>The camera picture taken while you look straight is compared with the ID photo (SFace + AuraFace). Nothing on the ID is
+  <footer><details><summary>How this check works</summary>
+    <p>The camera picture taken while you look straight is compared with the ID photo (SFace + AuraFace). Nothing on the ID is
     read. The live check runs on your own device (Google MediaPipe); it can catch a printed photo, but not every trick.
-    A person should make the final decision.</footer>
+    A person should make the final decision.</p></details></footer>
   </div>
 
   <div class="pane" id="paneId" hidden>
@@ -204,9 +235,10 @@
 
   <label class="drop one" id="dropCard">
     <h2>National ID card photo</h2>
-    <div class="hint">Front side works best. Click to choose or take a photo, or drop the image here.
-      Fill the photo with the card, upright, sharp, without glare.</div>
+    <div class="hint">Front side works best. Fill the photo with the card: upright, sharp, without glare.</div>
+    <svg class="icon" aria-hidden="true"><use href="#iCard"/></svg>
     <img id="prevCard" alt="" hidden>
+    <span class="pick">Choose a photo</span>
     <input type="file" id="fileCard" accept="image/*" capture="environment">
   </label>
 
@@ -225,11 +257,11 @@
       <p class="status" id="idNumberNote" style="margin:4px 0 0"></p>
     </div>
     <div id="factsWrap" hidden>
-      <h3 style="font-size:16px;margin:18px 0 2px">The number compared with the card</h3>
+      <h3>The number compared with the card</h3>
       <table class="facts" id="facts"></table>
     </div>
     <div id="printedWrap" hidden>
-      <h3 style="font-size:16px;margin:18px 0 2px">Also read on the card</h3>
+      <h3>Also read on the card</h3>
       <table class="facts" id="printedTable"></table>
     </div>
     <ul class="notes" id="idNotes"></ul>
@@ -239,9 +271,10 @@
     </details>
   </section>
 
-  <footer>Reader: PaddleOCR Arabic (free, open licence), the best of six programs in our tests. It reports what it read and
+  <footer><details><summary>How this check works</summary>
+    <p>Reader: PaddleOCR Arabic (free, open licence), the best of six programs in our tests. It reports what it read and
     whether the details agree: it does not accept or reject anyone. Tested on cards from Egypt, the UAE, Palestine, Tunisia
-    and Morocco; other Arab countries' rules are written but not yet tried on real cards.</footer>
+    and Morocco; other Arab countries' rules are written but not yet tried on real cards.</p></details></footer>
   </div>
 
   <div class="pane" id="paneFull" hidden>
@@ -251,24 +284,30 @@
   <div class="grid3">
     <div class="cell">
     <label class="drop" id="dropFSelfie">
-      <h2>1. Selfie</h2>
-      <div class="hint">Click to choose or take a photo, or drop it here</div>
+      <h2><span class="step">1</span> Selfie</h2>
+      <div class="hint">One face, looking at the camera, in good light.</div>
+      <svg class="icon" aria-hidden="true"><use href="#iFace"/></svg>
       <img id="prevFSelfie" alt="" hidden>
+      <span class="pick">Choose a photo</span>
       <input type="file" id="fileFSelfie" accept="image/*" capture="user">
     </label>
-    <button class="ghost" id="liveBtn" type="button" hidden>Use the camera (live check)</button>
+    <button class="ghost cam" id="liveBtn" type="button" hidden>Use the camera (live check)</button>
     <span class="status" id="liveNote" style="text-align:center"></span>
     </div>
     <label class="drop" id="dropFFront">
-      <h2>2. ID card, front</h2>
+      <h2><span class="step">2</span> ID card, front</h2>
       <div class="hint">The side with the photo. Upright, sharp, filling the photo.</div>
+      <svg class="icon" aria-hidden="true"><use href="#iCard"/></svg>
       <img id="prevFFront" alt="" hidden>
+      <span class="pick">Choose a photo</span>
       <input type="file" id="fileFFront" accept="image/*" capture="environment">
     </label>
     <label class="drop" id="dropFBack">
-      <h2>3. ID card, back <span class="opt">(optional)</span></h2>
+      <h2><span class="step">3</span> ID card, back <span class="opt">(optional)</span></h2>
       <div class="hint">Adds a second reading of the ID number, and details printed on the back.</div>
+      <svg class="icon" aria-hidden="true"><use href="#iBack"/></svg>
       <img id="prevFBack" alt="" hidden>
+      <span class="pick">Choose a photo</span>
       <input type="file" id="fileFBack" accept="image/*" capture="environment">
     </label>
   </div>
@@ -283,7 +322,7 @@
     <div class="banner" id="fullBanner"><p class="verdict" id="fullVerdict" style="margin:0"></p></div>
     <table class="checks" id="fullChecks" style="width:100%"></table>
     <div id="fullFactsWrap" hidden>
-      <h3 style="font-size:16px;margin:18px 0 2px">ID card</h3>
+      <h3>ID card</h3>
       <table class="facts" id="fullFacts"></table>
     </div>
     <details id="fullMore">
@@ -294,10 +333,11 @@
     </details>
   </section>
 
-  <footer>Combines the face check (SFace + AuraFace) and the ID reader (PaddleOCR Arabic). It never approves or rejects
+  <footer><details><summary>How this check works</summary>
+    <p>Combines the face check (SFace + AuraFace) and the ID reader (PaddleOCR Arabic). It never approves or rejects
     anyone: "Everything matches" means every check passed, and a person makes the final decision. The birth date inside
     the ID number counts as the truth; the printed date may be misread. The live check runs on your own device (Google MediaPipe)
-    and checks that the face moved like a real head. It can catch a printed photo; it can't catch every trick.</footer>
+    and checks that the face moved like a real head. It can catch a printed photo; it can't catch every trick.</p></details></footer>
   </div>
 
   <div class="pane" id="paneMine" hidden>
@@ -307,14 +347,20 @@
   <div id="mineList"></div>
   <div class="actions"><button class="ghost" id="mineClear" type="button" hidden>Delete all</button></div>
   </div>
+  <div class="notice" id="notice"><svg aria-hidden="true"><use href="#iLock"/></svg><p>Use sample photos, or photos of people who agreed. Please don't use
+    real customer documents. {{SAVE_NOTICE}}</p></div>
 </main>
 
 <script>
 (() => {
   const LIVE_FILES = "{{LIVE_FILES}}";    // where MediaPipe is served; empty = not installed, camera button stays hidden
+  const notice = document.getElementById("notice");
+  if (notice.querySelector("strong")) { notice.classList.add("first"); document.querySelector(".tabs").after(notice); }   // photos are being saved: say so first
   const MAX_SIDE = 1600;            // larger photos are shrunk before upload (the server works at 1280 px)
   const files = { id: null, selfie: null, card: null, fSelfie: null, fFront: null, fBack: null, lPhoto: null, lSelfie: null };
   const $ = id => document.getElementById(id);
+
+  function emptyBox(id) { $(id).classList.remove("filled"); const p = $(id).querySelector(".pick"); if (p) p.textContent = "Choose a photo"; }
 
   const takers = {};                // kind -> function that puts a photo in that box
   let live = null;                  // result of the live check, if the selfie came from it
@@ -337,7 +383,7 @@
       if (kind === "fSelfie") setLive(null);
       prev.src = URL.createObjectURL(file);
       prev.hidden = false;
-      drop.classList.add("filled");
+      drop.classList.add("filled"); drop.querySelector(".pick").textContent = "Change photo";
       clearResult();
       update();
     };
@@ -371,15 +417,14 @@
     $("liveResult").className = "result id"; $("liveStatus").textContent = "";
   }
 
-  const TABS = { face: ["tabFace", "paneFace", ""], live: ["tabLive", "paneLive", "#live"], id: ["tabId", "paneId", "#id"], full: ["tabFull", "paneFull", "#full"], mine: ["tabMine", "paneMine", ""] };
+  const TABS = { face: ["tabFace", "paneFace", "#face"], live: ["tabLive", "paneLive", "#live"], id: ["tabId", "paneId", "#id"], full: ["tabFull", "paneFull", "#full"], mine: ["tabMine", "paneMine", ""] };
   function showTab(which) {
-    for (const [k, [tab, pane]] of Object.entries(TABS)) { $(pane).hidden = k !== which; $(tab).classList.toggle("on", k === which); }
+    for (const [k, [tab, pane]] of Object.entries(TABS)) { $(pane).hidden = k !== which; $(tab).classList.toggle("on", k === which); $(tab).setAttribute("aria-selected", k === which); }
+    const bar = document.querySelector(".tabs"), on = $(TABS[which][0]); bar.scrollLeft = on.offsetLeft - bar.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
     history.replaceState(null, "", TABS[which][2] || location.pathname);
   }
   Object.entries(TABS).forEach(([k, [tab]]) => $(tab).addEventListener("click", () => showTab(k)));
-  if (location.hash === "#id") showTab("id");
-  if (location.hash === "#full") showTab("full");
-  if (location.hash === "#live") showTab("live");
+  showTab(Object.keys(TABS).find(k => TABS[k][2] && TABS[k][2] === location.hash) || (LIVE_FILES ? "live" : "face"));
 
   async function shrink(file) {
     try {
@@ -467,7 +512,7 @@
   $("reset").addEventListener("click", () => {
     files.id = files.selfie = null;
     ["prevId", "prevSelfie"].forEach(id => { $(id).hidden = true; $(id).removeAttribute("src"); });
-    ["dropId", "dropSelfie"].forEach(id => $(id).classList.remove("filled"));
+    ["dropId", "dropSelfie"].forEach(emptyBox);
     ["fileId", "fileSelfie"].forEach(id => $(id).value = "");
     clearResult(); $("reset").hidden = true; $("more").hidden = true; update();
   });
@@ -592,7 +637,7 @@
   $("resetCard").addEventListener("click", () => {
     files.card = null;
     $("prevCard").hidden = true; $("prevCard").removeAttribute("src");
-    $("dropCard").classList.remove("filled"); $("fileCard").value = "";
+    emptyBox("dropCard"); $("fileCard").value = "";
     clearResult(); $("resetCard").hidden = true; update();
   });
 
@@ -694,7 +739,7 @@
   $("resetFull").addEventListener("click", () => {
     ["fSelfie", "fFront", "fBack"].forEach(k => files[k] = null); setLive(null);
     ["prevFSelfie", "prevFFront", "prevFBack"].forEach(id => { $(id).hidden = true; $(id).removeAttribute("src"); });
-    ["dropFSelfie", "dropFFront", "dropFBack"].forEach(id => $(id).classList.remove("filled"));
+    ["dropFSelfie", "dropFFront", "dropFBack"].forEach(emptyBox);
     ["fileFSelfie", "fileFFront", "fileFBack"].forEach(id => $(id).value = "");
     clearResult(); $("resetFull").hidden = true; update();
   });
@@ -748,7 +793,7 @@
   $("resetLive").addEventListener("click", () => {
     files.lPhoto = files.lSelfie = null; setLiveL(null); $("fileLPhoto").value = "";
     ["prevLPhoto", "prevLSelfie"].forEach(id => { $(id).hidden = true; $(id).removeAttribute("src"); });
-    ["dropLPhoto", "dropLSelfie"].forEach(id => $(id).classList.remove("filled"));
+    ["dropLPhoto", "dropLSelfie"].forEach(emptyBox);
     clearResult(); $("resetLive").hidden = true; update();
   });
 
